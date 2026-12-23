@@ -276,7 +276,11 @@ func (a *call) vie() (jcs.Object, error) {
 		if err != nil {
 			return err
 		}
-		notes = nil
+		notes, retour = nil, false
+		if sound(reports...) != nil { // répondue, non inscrite (ARCHITECTURE.md §6.3)
+			out = a.lifeAnswer(cur.Doc, reports, opened, false)
+			return nil
+		}
 		closed := false
 		for _, s := range reports {
 			if str(s.Doc, "source") != "inactivite" || s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil {

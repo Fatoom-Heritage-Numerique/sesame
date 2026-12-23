@@ -68,7 +68,9 @@ func untilKey(kind string) string { return strings.ToLower(kind[:1]) + kind[1:] 
 func (a *call) strike(uid, contact, kind string) (t tally, err error) {
 	err = a.edit(a.path(uid, "essais", contact), func(l registre.Line) (jcs.Object, error) {
 		doc := l.Doc
-		if l.State != registre.Valid {
+		if l.State == registre.Rejected {
+			return nil, registre.ErrUnavailable
+		} else if l.State == registre.Absent {
 			doc = jcs.Object{}
 		}
 		t = readTally(doc, kind)
@@ -206,8 +208,25 @@ func transmission(reports []registre.Line, now time.Time) string {
 	return base
 }
 
+// errRejected refuse un titulaire dont une ligne lue est rejetée
+// (ARCHITECTURE.md §6.3 ; décision 0078).
+var errRejected = fail("titulaire_indisponible")
+
+// sound rend errRejected si l'une des lignes lues est rejetée.
+func sound(lines ...registre.Line) error {
+	for _, l := range lines {
+		if l.State == registre.Rejected {
+			return errRejected
+		}
+	}
+	return nil
+}
+
+// reports lit les signalements du titulaire : errRejected si l'un d'eux est
+// rejeté, aucun ne vaut alors comme une transmission.
 func (a *call) reports(uid string) ([]registre.Line, error) {
-	return a.list(titulaire(uid)+"/signalements", maxReports)
+	r, err := a.list(titulaire(uid)+"/signalements", maxReports)
+	return r, or(err, sound(r...))
 }
 
 // list lit une collection du registre, hors écriture.
@@ -250,6 +269,9 @@ func (a *call) ouvrir() (jcs.Object, error) {
 	code, _ := cles.NormalizeCode(str(a.body, "code"))
 	var who [2]string
 	s, err := a.admit(code, str(a.body, "lookup"), &who)
+	if err == errRejected {
+		err = deny("signalement_rejete")
+	}
 	var d denied
 	if !errors.As(err, &d) {
 		if err != nil {
@@ -517,6 +539,12 @@ func (a *call) session() (*sessions.Session, error) {
 	return s, a.limits()
 }
 
+// expired ferme la session s et rend session_expiree.
+func (a *call) expired(s *sessions.Session) error {
+	a.closeSession(s)
+	return fail("session_expiree")
+}
+
 func (a *call) closeSession(s *sessions.Session) {
 	a.in.sess.Close(func(o *sessions.Session) bool { return o == s }, a.now, a.held)
 }
@@ -584,15 +612,18 @@ func (a *call) token(s *sessions.Session) (jcs.Object, error) {
 }
 
 // deliver délivre le jeton (§2.15) : ligne relue (rejetée, absente ou
-// supprime ⇒ session fermée, session_expiree), ouverture inscrite,
-// ouvertureNotifiee, alerte au titulaire pour le contact de confiance de son
-// vivant.
+// supprime, ou signalement rejeté ⇒ session fermée, session_expiree),
+// ouverture inscrite, ouvertureNotifiee, alerte au titulaire pour le contact
+// de confiance de son vivant.
 func (a *call) deliver(s *sessions.Session) (jcs.Object, error) {
-	if _, ok, err := a.actif(s.UID); err != nil || !ok {
-		if err == nil {
-			a.closeSession(s)
-		}
-		return nil, or(err, fail("session_expiree"))
+	_, ok, err := a.actif(s.UID)
+	if err == nil && ok {
+		_, err = a.reports(s.UID)
+	}
+	if err == errRejected || err == nil && !ok {
+		return nil, a.expired(s)
+	} else if err != nil {
+		return nil, err
 	}
 	rnd, err := a.in.cfg.Alea.Read(16)
 	if err != nil {
@@ -619,9 +650,13 @@ func (a *call) deliver(s *sessions.Session) (jcs.Object, error) {
 	return out, nil
 }
 
-// identite tient le document d'identité du proche (§2.16, §2.17).
+// identite tient le document d'identité du proche (§2.16, §2.17) : rejeté
+// ⇒ session fermée, son blocage ne se relisant pas.
 func (a *call) identite(s *sessions.Session) (registre.Line, error) {
 	l, err := a.in.reg.Read(a.ctx, a.path(s.UID, "identites", s.Contact))
+	if err == nil && l.State == registre.Rejected {
+		return l, a.expired(s)
+	}
 	if err == nil && l.State == registre.Valid && a.now.Before(at(l.Doc, "bloqueJusquau")) {
 		return l, failAt("identite_bloquee", "reessayerLe", at(l.Doc, "bloqueJusquau"))
 	}
@@ -709,7 +744,9 @@ func (a *call) identiteVerifier() (jcs.Object, error) {
 	var count int64
 	err = a.edit(l.Path, func(cur registre.Line) (jcs.Object, error) {
 		doc := cur.Doc
-		if cur.State != registre.Valid {
+		if cur.State == registre.Rejected {
+			return nil, registre.ErrUnavailable
+		} else if cur.State == registre.Absent {
 			doc = jcs.Object{"essaisIdentite": 0, "redactionsEnAttente": jcs.Array{}}
 		}
 		if count = num(doc, "essaisIdentite"); good {
@@ -774,19 +811,18 @@ func (a *call) ouvrirCles() (jcs.Object, error) {
 	if err == nil {
 		reports, err = a.reports(s.UID)
 	}
-	if err != nil {
+	if err != nil && err != errRejected {
 		return nil, err
 	}
 	refused := sub(sub(l.Doc, "rolesRefuses"), s.Contact)
 	want, present := sub(l.Doc, "chartes")[s.Contact].(float64)
-	stale := !ok || (present && want != float64(s.Gen)) || (!present && s.Gen != 1) || num(l.Doc, "ktsGeneration") != s.KTSGen ||
+	stale := !ok || err == errRejected || (present && want != float64(s.Gen)) || (!present && s.Gen != 1) || num(l.Doc, "ktsGeneration") != s.KTSGen ||
 		(s.Role == "gardien" && s.Base == "vivant" && refused != nil && num(refused, "generation") == s.Gen && !at(refused, "refuseLe").Before(s.Opened))
 	for _, r := range reports {
 		stale = stale || (!isDeath(r) && !at(r.Doc, "closLe").IsZero() && !at(r.Doc, "closLe").Before(s.Opened))
 	}
 	if stale {
-		a.closeSession(s)
-		return nil, fail("session_expiree")
+		return nil, a.expired(s)
 	}
 	if !a.in.borne.UpToDate(a.ctx) {
 		return nil, fail("reessayer_plus_tard")

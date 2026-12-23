@@ -64,10 +64,11 @@ func reportOut(s *registre.Line) any {
 		"transmissibleLe": s.Doc["transmissibleLe"], "annuleLe": s.Doc["annuleLe"], "closLe": s.Doc["closLe"]}
 }
 
-// transmitted dit si un signalement non annulé et non clos est à terme.
+// transmitted dit si un signalement non annulé et non clos est à terme ; un
+// signalement rejeté ne compte pas.
 func transmitted(reports []registre.Line, now time.Time) bool {
 	for _, s := range reports {
-		if s.Doc["annuleLe"] == nil && s.Doc["closLe"] == nil && !now.Before(at(s.Doc, "transmissibleLe")) {
+		if s.State == registre.Valid && s.Doc["annuleLe"] == nil && s.Doc["closLe"] == nil && !now.Before(at(s.Doc, "transmissibleLe")) {
 			return true
 		}
 	}
@@ -116,7 +117,7 @@ func (a *call) etat() (jcs.Object, error) {
 	mark := sub(a.body, "repere")
 	since, _ := mark["ouvertures"].(string)
 	reports, opened, err := a.history(uid, since)
-	if err != nil {
+	if err = or(err, sound(reports...)); err != nil {
 		return nil, err
 	}
 	present, blocked, count := a.pinState(l)
@@ -279,7 +280,7 @@ func (a *call) signaler() (jcs.Object, error) {
 	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
 		created = nil
 		reports, err := w.List(titulaire(uid)+"/signalements", "", "", maxReports)
-		if err != nil {
+		if err = or(err, sound(reports...)); err != nil {
 			return err
 		}
 		for _, s := range reports {

@@ -142,6 +142,7 @@ func (a *call) secours() (jcs.Object, error) {
 	}
 	reports, err := a.reports(uid)
 	letter, err2 := a.in.reg.Read(a.ctx, a.path(uid, "lettres", contact))
+	err2 = or(err2, sound(letter))
 	report := open(reports, a.now)
 	switch {
 	case err != nil || err2 != nil:
@@ -203,7 +204,7 @@ func (in *Instance) hourly(ctx context.Context) {
 	for _, h := range holders {
 		uid := lastSegment(h.Path)
 		reports, err := a.reports(uid)
-		if err == nil {
+		if err == nil || err == errRejected {
 			a.lost(uid, seen)
 			a.redactions(uid)
 		}
@@ -280,10 +281,14 @@ func (a *call) lost(uid string, seen map[string]time.Time) {
 }
 
 // redactions représente chaque suppression refusée par Stripe pendant 7
-// jours, sans réservation, puis l'abandonne (registre.md, identites).
+// jours, sans réservation, puis l'abandonne (registre.md, identites) ; un
+// document rejeté n'en demande aucune.
 func (a *call) redactions(uid string) {
 	docs, _ := a.list(titulaire(uid)+"/identites", maxContacts)
 	for _, d := range docs {
+		if d.State != registre.Valid {
+			continue
+		}
 		pend, _ := d.Doc["redactionsEnAttente"].(jcs.Array)
 		var keep jcs.Array
 		for _, p := range pend {
@@ -296,7 +301,7 @@ func (a *call) redactions(uid string) {
 				keep = append(keep, r)
 			}
 		}
-		if len(keep) != len(pend) && d.State == registre.Valid {
+		if len(keep) != len(pend) {
 			a.reserve(d.Path, func(doc jcs.Object) bool { doc["redactionsEnAttente"] = append(jcs.Array{}, keep...); return true })
 		}
 	}
@@ -339,13 +344,16 @@ func (a *call) letters(uid string, h registre.Line, reports []registre.Line) {
 }
 
 // prolong porte expireLe de chaque invitation du titulaire à transmissibleLe
-// du décès + 12 mois (R-VIE-07).
+// du décès + 12 mois (R-VIE-07) ; une lettre rejetée n'en désigne aucune.
 func (a *call) prolong(uid string, transmissible time.Time) {
 	_ = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
 		letters, err := w.List(titulaire(uid)+"/lettres", "", "", maxContacts)
 		for _, l := range letters {
+			if l.State != registre.Valid {
+				continue
+			}
 			inv, err2 := w.Get("invitations/" + str(l.Doc, "invitationLookup"))
-			if err = or(err, err2); err == nil && inv.State == registre.Valid {
+			if err = or(err, err2); err == nil && inv.State == registre.Valid && inv.Doc["uid"] == uid {
 				inv.Doc["expireLe"] = inviteExpiry(transmissible)
 				w.Put(inv.Path, inv.Doc)
 			}

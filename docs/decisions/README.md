@@ -85,3 +85,4 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0075](0075-programmes-d-essai-sur-confidential-space.md) | Programmes d'essai publics et jetables pour une séance sur Confidential Space | 2026-11-11 |
 | [0076](0076-email-en-ascii-imprimable.md) | Email de la charte et de la fiche d'alerte en ASCII imprimable seul | 2026-11-11 |
 | [0077](0077-registre-en-concurrence-pessimiste-par-defaut.md) | Registre sur une base Firestore en concurrence par défaut, pessimiste | 2026-11-12 |
+| [0078](0078-ligne-rejetee-jamais-un-fait.md) | Une ligne rejetée du registre ne vaut jamais comme un fait inscrit | 2026-12-23 |
