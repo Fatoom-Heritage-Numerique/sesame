@@ -88,7 +88,7 @@ Le client affiche aussi la liste et son historique sur sa page de transparence (
 ## 4. Mettre en service une version : mise à jour forcée
 
 1. **Figer** : tag `vX.Y.Z` signé ; CI verte (§8) ; ligne `en_service` ajoutée à `versions.json`.
-2. **Publier les clients d'abord** : les versions de l'app, du site et des fonctions qui contiennent la nouvelle ligne sont publiées, et l'app est **disponible dans les deux boutiques**, avant toute mise en service. Jamais l'inverse.
+2. **Publier les clients d'abord** : les versions de l'app, du site et des fonctions qui contiennent la nouvelle ligne sont publiées, et l'app est **disponible dans les deux boutiques**, avant toute mise en service. Jamais l'inverse. **Avant la première publication de l'app au public** : pour toute version mise en service d'ici là, les versions des clients qui contiennent sa ligne sont disponibles aux testeurs des deux boutiques (TestFlight, test interne de Google Play) avant la mise en service, et la publication au public suit la mise en service. Après cette première publication, l'app est toujours disponible au public dans les deux boutiques avant la mise en service (décision 0079).
 3. **Autoriser** : l'empreinte est ajoutée à la condition du fournisseur du pool d'identités (`ARCHITECTURE.md`, « Libération des clés »). La liste d'abord, l'IAM ensuite.
 4. **Démarrer et basculer** : la nouvelle version démarre sur trois VM neuves, une par zone, à côté des anciennes ; puis les trois préfixes de la table d'URL du répartiteur basculent vers elles, en une seule opération journalisée (`ARCHITECTURE.md` §5).
 5. **Amorcer la grappe** : juste après le basculement, l'exploitant amorce la grappe neuve du protocole de PIN (`grappe/amorcer`, `ARCHITECTURE.md` §9.3, `API.md` §4.3).

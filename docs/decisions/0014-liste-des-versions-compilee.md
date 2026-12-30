@@ -2,7 +2,7 @@
 
 # 0014 · Liste des versions compilée dans les clients, mise à jour forcée
 
-**Date** : 2026-10-25 · **Statut** : actée (décision explicite de l'opérateur) · remplace [0005](0005-manifeste-signe-publie-7-jours-avant.md) et [0009](0009-cle-de-release-sur-cle-materielle.md) · revoit [0001](0001-enclave-confidential-space.md), [0002](0002-kms-hsm-cle-de-transmission-par-titulaire.md), [0006](0006-verification-en-direct-et-par-cache.md), [0007](0007-depot-public-separe.md) et [0010](0010-fournisseurs-nommes-dans-le-code.md) · **revue depuis** ([0025](0025-noms-francais-des-champs.md), [0026](0026-cles-session-sign-dans-la-liste-des-versions.md), [0032](0032-chemin-du-depot-d-images-hors-de-la-liste.md))
+**Date** : 2026-10-25 · **Statut** : actée (décision explicite de l'opérateur) · remplace [0005](0005-manifeste-signe-publie-7-jours-avant.md) et [0009](0009-cle-de-release-sur-cle-materielle.md) · revoit [0001](0001-enclave-confidential-space.md), [0002](0002-kms-hsm-cle-de-transmission-par-titulaire.md), [0006](0006-verification-en-direct-et-par-cache.md), [0007](0007-depot-public-separe.md) et [0010](0010-fournisseurs-nommes-dans-le-code.md) · **revue depuis** ([0025](0025-noms-francais-des-champs.md), [0026](0026-cles-session-sign-dans-la-liste-des-versions.md), [0032](0032-chemin-du-depot-d-images-hors-de-la-liste.md), [0079](0079-testeurs-avant-la-premiere-publication-au-public.md))
 
 ## Contexte et menace
 

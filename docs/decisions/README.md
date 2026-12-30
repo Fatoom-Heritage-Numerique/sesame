@@ -21,7 +21,7 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0011](0011-go-binaire-statique-distroless.md) | Go, binaire statique, image distroless, scripts gcloud ; ordre de construction | 2026-10-12 · revue depuis 0015, 0016 |
 | [0012](0012-canaux-d-envoi-non-croises.md) | Canaux d'envoi non croisés : un fournisseur piraté peut ouvrir après un décès vérifié | 2026-10-12 · revue depuis 0013 |
 | [0013](0013-canaux-d-envoi-croises.md) | Canaux d'envoi croisés : code d'accès par email, dernier code par SMS | 2026-10-22 |
-| [0014](0014-liste-des-versions-compilee.md) | Liste des versions compilée dans les clients, mise à jour forcée | 2026-10-25 · revue depuis 0025, 0026, 0032 |
+| [0014](0014-liste-des-versions-compilee.md) | Liste des versions compilée dans les clients, mise à jour forcée | 2026-10-25 · revue depuis 0025, 0026, 0032, 0079 |
 | [0015](0015-budget-de-code-6000-lignes.md) | Budget de code porté à 6 000 lignes de Go | 2026-10-26 · revue depuis 0074 |
 | [0016](0016-bibliotheques-oprf-argon2-raft.md) | Bibliothèques admises : `circl` pour l'OPRF, `x/crypto/argon2`, `go.etcd.io/raft/v3` | 2026-10-24 et 2026-10-27 |
 | [0017](0017-protocole-de-pin-grappe-de-trois-vm.md) | Protocole de PIN en mémoire, sur une grappe de trois VM à majorité, et règle des 30 jours | 2026-10-24 · revue depuis 0018, 0042, 0043, 0050 |
@@ -86,3 +86,4 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0076](0076-email-en-ascii-imprimable.md) | Email de la charte et de la fiche d'alerte en ASCII imprimable seul | 2026-11-11 |
 | [0077](0077-registre-en-concurrence-pessimiste-par-defaut.md) | Registre sur une base Firestore en concurrence par défaut, pessimiste | 2026-11-12 |
 | [0078](0078-ligne-rejetee-jamais-un-fait.md) | Une ligne rejetée du registre ne vaut jamais comme un fait inscrit | 2026-12-23 |
+| [0079](0079-testeurs-avant-la-premiere-publication-au-public.md) | Avant la première publication de l'app au public : clients disponibles aux testeurs des boutiques avant la mise en service | 2026-12-30 |
