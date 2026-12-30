@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -229,4 +230,29 @@ func TestBorne(t *testing.T) {
 		}
 		vecteurs.Same(t, got, want)
 	})
+}
+
+func TestChaineChemin(t *testing.T) { // ARCHITECTURE.md §6 ; décision 0080
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, _ := priv.Bytes()
+	pub, _ := priv.PublicKey.Bytes()
+	signed := func(o jcs.Object) jcs.Object {
+		msg, _ := LineMessage(o)
+		o["sig"] = signSelf(t, seed, msg)
+		return o
+	}
+	for path, want := range map[string]bool{"titulaires/a": true, "titulaires/b": false} {
+		w := Write{1, []Document{{path, signed(jcs.Object{"chemin": "titulaires/a"})}}}
+		sum, err := Next(make([]byte, 32), w)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head := signed(jcs.Object{"epoque": 1.0, "empreinte": hex.EncodeToString(sum)})
+		if VerifyChain([]Write{w}, head, [][]byte{pub}) != want {
+			t.Errorf("%s : valide = %v", path, !want)
+		}
+	}
 }

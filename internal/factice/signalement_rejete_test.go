@@ -43,7 +43,7 @@ func TestSignalementRejete(t *testing.T) { // API.md §2.4, §2.5, §2.8, §2.10
 			alive := e.line("u-rejet")["vivantLe"]
 			e.advance(time.Minute)
 			o := ok(t, e.open("a").life(k.h))
-			if o["transmis"] != false || o["signalement"] == nil || o["vivantLe"] != alive || e.line("u-rejet")["vivantLe"] != alive {
+			if o["transmis"] != false || o["signalement"] == nil || o["vivantLe"] == alive || e.line("u-rejet")["vivantLe"] != o["vivantLe"] { // inscrite (décision 0080)
 				t.Fatalf("vie : %v", o)
 			}
 			e.advance(time.Hour) // tâche horaire : aucune lettre

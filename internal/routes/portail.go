@@ -192,13 +192,13 @@ func (a *call) charter(b jcs.Object, ch jcs.Object, l registre.Line) (cles.Chart
 	return c, kts, nil
 }
 
-// transmission rend la base d'une transmission en cours (à terme, non
-// annulée, non close) : inactivite d'abord, qui reste la base quand un décès
-// est vérifié ensuite, puis deces ; "" sans transmission (API.md §2.15).
-func transmission(reports []registre.Line, now time.Time) string {
+// transmission rend la base d'une transmission en cours (due) : inactivite
+// d'abord, qui reste la base quand un décès est vérifié ensuite, puis deces ;
+// "" sans transmission (API.md §2.15).
+func transmission(reports []registre.Line, alive, now time.Time) string {
 	base := ""
 	for _, s := range reports {
-		if s.Doc["annuleLe"] == nil && s.Doc["closLe"] == nil && !now.Before(at(s.Doc, "transmissibleLe")) {
+		if due(s, alive, now) {
 			if !isDeath(s) {
 				return "inactivite"
 			}
@@ -332,6 +332,9 @@ func (a *call) admit(code, lookup string, who *[2]string) (*sessions.Session, er
 		if err != nil {
 			return nil, err
 		}
+		if letter.State == registre.Rejected {
+			return nil, deny("lettre_rejetee")
+		}
 		if letter.State != registre.Valid || str(letter.Doc, "invitationLookup") != lookup {
 			return nil, deny("invitation_remplacee")
 		}
@@ -348,7 +351,7 @@ func (a *call) admit(code, lookup string, who *[2]string) (*sessions.Session, er
 			return nil, err
 		}
 		reports, err := a.reports(uid)
-		switch s.Base = transmission(reports, a.now); {
+		switch s.Base = transmission(reports, at(l.Doc, "vivantLe"), a.now); {
 		case err != nil:
 			return nil, err
 		case !match:
@@ -394,7 +397,7 @@ func (a *call) admit(code, lookup string, who *[2]string) (*sessions.Session, er
 	s.Phone, s.Email = str(c, "telephone"), str(c, "email")
 	if !s.Courrier {
 		reports, err := a.reports(s.UID)
-		s.Base = transmission(reports, a.now)
+		s.Base = transmission(reports, at(l.Doc, "vivantLe"), a.now)
 		refused := sub(sub(l.Doc, "rolesRefuses"), s.Contact)
 		if s.Role == "gardien" && refused != nil && num(refused, "generation") == s.Gen {
 			s.Role = "proche"
@@ -611,18 +614,26 @@ func (a *call) token(s *sessions.Session) (jcs.Object, error) {
 	return jcs.Object{"jeton": jws, "expireLe": stamp(time.Unix(iat+jetons.SessionDuration, 0))}, err
 }
 
-// deliver délivre le jeton (§2.15) : ligne relue (rejetée, absente ou
-// supprime, ou signalement rejeté ⇒ session fermée, session_expiree),
-// ouverture inscrite, ouvertureNotifiee, alerte au titulaire pour le contact
-// de confiance de son vivant.
-func (a *call) deliver(s *sessions.Session) (jcs.Object, error) {
-	_, ok, err := a.actif(s.UID)
+// recheck relit la ligne et les signalements du titulaire avant un jeton ou
+// une clé (§2.15, §2.19) : ligne rejetée, absente ou supprime, signalement
+// rejeté, ou plus aucune transmission en cours pour une session qui en vient
+// ⇒ session fermée, session_expiree.
+func (a *call) recheck(s *sessions.Session) (l registre.Line, reports []registre.Line, err error) {
+	l, ok, err := a.actif(s.UID)
 	if err == nil && ok {
-		_, err = a.reports(s.UID)
+		reports, err = a.reports(s.UID)
 	}
-	if err == errRejected || err == nil && !ok {
-		return nil, a.expired(s)
-	} else if err != nil {
+	if err == errRejected || err == nil && (!ok || s.Base != "vivant" && transmission(reports, at(l.Doc, "vivantLe"), a.now) == "") {
+		err = a.expired(s)
+	}
+	return l, reports, err
+}
+
+// deliver délivre le jeton (§2.15) : titulaire relu (recheck), ouverture
+// inscrite, ouvertureNotifiee, alerte au titulaire pour le contact de
+// confiance de son vivant.
+func (a *call) deliver(s *sessions.Session) (jcs.Object, error) {
+	if _, _, err := a.recheck(s); err != nil {
 		return nil, err
 	}
 	rnd, err := a.in.cfg.Alea.Read(16)
@@ -741,15 +752,22 @@ func (a *call) identiteVerifier() (jcs.Object, error) {
 	}
 	redacted := a.in.cfg.Identite.Redact(a.ctx, s.StripeID) == nil
 	good := v.Status == "verified" && NamesMatch(s.Prenom, s.Nom, s.Naissance, v)
+	var refused error // titulaire relu avant d'inscrire un succès (API.md §2.17)
+	if good {
+		_, _, refused = a.recheck(s)
+	}
 	var count int64
 	err = a.edit(l.Path, func(cur registre.Line) (jcs.Object, error) {
 		doc := cur.Doc
-		if cur.State == registre.Rejected {
+		if refused != nil && redacted {
+			return nil, nil
+		} else if cur.State == registre.Rejected {
 			return nil, registre.ErrUnavailable
 		} else if cur.State == registre.Absent {
 			doc = jcs.Object{"essaisIdentite": 0, "redactionsEnAttente": jcs.Array{}}
 		}
-		if count = num(doc, "essaisIdentite"); good {
+		if count = num(doc, "essaisIdentite"); refused != nil { // compte inchangé : seule la suppression en attente s'inscrit
+		} else if good {
 			count = 0
 		} else if count = count%idMax + 1; count == idMax {
 			doc["bloqueJusquau"] = stamp(a.now.Add(idBlock))
@@ -761,7 +779,7 @@ func (a *call) identiteVerifier() (jcs.Object, error) {
 		}
 		return doc, nil
 	})
-	if err != nil {
+	if err = or(refused, err); err != nil {
 		return nil, err
 	}
 	if !good {
@@ -775,9 +793,10 @@ func (a *call) identiteVerifier() (jcs.Object, error) {
 	out, err := a.deliver(s)
 	if err == nil && s.Courrier {
 		err = a.edit(a.path(s.UID, "lettres", s.Contact), func(l registre.Line) (jcs.Object, error) {
-			if l.State == registre.Valid {
-				l.Doc["identiteVerifieeLe"] = stamp(a.now)
+			if l.State != registre.Valid { // jamais signée de nouveau à partir de son contenu (décision 0080)
+				return nil, nil
 			}
+			l.Doc["identiteVerifieeLe"] = stamp(a.now)
 			return l.Doc, nil
 		})
 	}
@@ -806,17 +825,13 @@ func (a *call) ouvrirCles() (jcs.Object, error) {
 	if !s.Verified {
 		return nil, fail("message_refuse")
 	}
-	l, ok, err := a.actif(s.UID)
-	var reports []registre.Line
-	if err == nil {
-		reports, err = a.reports(s.UID)
-	}
-	if err != nil && err != errRejected {
+	l, reports, err := a.recheck(s)
+	if err != nil {
 		return nil, err
 	}
 	refused := sub(sub(l.Doc, "rolesRefuses"), s.Contact)
 	want, present := sub(l.Doc, "chartes")[s.Contact].(float64)
-	stale := !ok || err == errRejected || (present && want != float64(s.Gen)) || (!present && s.Gen != 1) || num(l.Doc, "ktsGeneration") != s.KTSGen ||
+	stale := (present && want != float64(s.Gen)) || (!present && s.Gen != 1) || num(l.Doc, "ktsGeneration") != s.KTSGen ||
 		(s.Role == "gardien" && s.Base == "vivant" && refused != nil && num(refused, "generation") == s.Gen && !at(refused, "refuseLe").Before(s.Opened))
 	for _, r := range reports {
 		stale = stale || (!isDeath(r) && !at(r.Doc, "closLe").IsZero() && !at(r.Doc, "closLe").Before(s.Opened))

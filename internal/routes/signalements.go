@@ -38,7 +38,8 @@ func lastSegment(p string) string { return p[strings.LastIndex(p, "/")+1:] }
 func isDeath(s registre.Line) bool { return s.Doc["deces"] == true }
 
 // current rend le signalement courant : le dernier décès non annulé s'il en
-// existe un, sinon le dernier inscrit (API.md §2.4) ; nil sans signalement.
+// existe un, un valide passant avant un rejeté (décision 0080), sinon le
+// dernier inscrit (API.md §2.4) ; nil sans signalement.
 func current(reports []registre.Line) *registre.Line {
 	var last, death *registre.Line
 	for i := range reports {
@@ -46,7 +47,8 @@ func current(reports []registre.Line) *registre.Line {
 		if last == nil || at(s.Doc, "signaleLe").After(at(last.Doc, "signaleLe")) {
 			last = s
 		}
-		if isDeath(*s) && s.Doc["annuleLe"] == nil && (death == nil || at(s.Doc, "signaleLe").After(at(death.Doc, "signaleLe"))) {
+		if isDeath(*s) && s.Doc["annuleLe"] == nil && (death == nil || death.State == registre.Rejected && s.State == registre.Valid ||
+			death.State == s.State && at(s.Doc, "signaleLe").After(at(death.Doc, "signaleLe"))) {
 			death = s
 		}
 	}
@@ -64,15 +66,16 @@ func reportOut(s *registre.Line) any {
 		"transmissibleLe": s.Doc["transmissibleLe"], "annuleLe": s.Doc["annuleLe"], "closLe": s.Doc["closLe"]}
 }
 
-// transmitted dit si un signalement non annulé et non clos est à terme ; un
-// signalement rejeté ne compte pas.
-func transmitted(reports []registre.Line, now time.Time) bool {
-	for _, s := range reports {
-		if s.State == registre.Valid && s.Doc["annuleLe"] == nil && s.Doc["closLe"] == nil && !now.Before(at(s.Doc, "transmissibleLe")) {
-			return true
-		}
-	}
-	return false
+// over dit si s est éteint : annulé, clos, ou inactivité signalée au plus tard
+// à alive, le vivantLe du titulaire, même si son annulation n'est pas encore
+// inscrite (décision 0080).
+func over(s registre.Line, alive time.Time) bool {
+	return s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil || !isDeath(s) && !at(s.Doc, "signaleLe").After(alive)
+}
+
+// due dit si s vaut transmission : valide, non éteint, à terme.
+func due(s registre.Line, alive, now time.Time) bool {
+	return s.State == registre.Valid && !over(s, alive) && !now.Before(at(s.Doc, "transmissibleLe"))
 }
 
 func openings(opened []registre.Line) jcs.Array {
@@ -125,8 +128,8 @@ func (a *call) etat() (jcs.Object, error) {
 	if seen > count {
 		seen = 0
 	}
-	for _, o := range opened {
-		if s := str(o.Doc, "ouvertLe"); s > since {
+	for _, o := range opened { // une ouverture rejetée n'avance pas le repère (API.md §2.5)
+		if s := str(o.Doc, "ouvertLe"); o.State == registre.Valid && s > since {
 			since = s
 		}
 	}
@@ -288,15 +291,15 @@ func (a *call) signaler() (jcs.Object, error) {
 				return fail("message_refuse")
 			}
 		}
-		for _, s := range reports {
-			if isDeath(s) == (source != "inactivite") && s.Doc["annuleLe"] == nil && s.Doc["closLe"] == nil {
-				out = jcs.Object{"signalementId": lastSegment(s.Path), "signaleLe": s.Doc["signaleLe"], "transmissibleLe": s.Doc["transmissibleLe"]}
-				return nil
-			}
-		}
 		cur, err := w.Get(titulaire(uid))
 		if err != nil || cur.State != registre.Valid {
 			return registre.ErrUnavailable
+		}
+		for _, s := range reports {
+			if isDeath(s) == (source != "inactivite") && !over(s, at(cur.Doc, "vivantLe")) {
+				out = jcs.Object{"signalementId": lastSegment(s.Path), "signaleLe": s.Doc["signaleLe"], "transmissibleLe": s.Doc["transmissibleLe"]}
+				return nil
+			}
 		}
 		if source == "inactivite" && w.Now.Before(InactivityFloor(at(cur.Doc, "vivantLe"))) {
 			return fail("inactivite_trop_recente")
@@ -326,6 +329,11 @@ func (a *call) signaler() (jcs.Object, error) {
 	return out, err
 }
 
+// annuler suit §2.9 : un décès valide s'annule, ou rend sa propre annulation,
+// quelles que soient les autres lignes ; sinon, le signalement courant
+// seulement. Un signalement rejeté se réécrit annulé avant son échéance, même
+// s'il porte une annulation que Sésame n'a pas inscrite ; après, elle n'est
+// jamais attestée (décision 0080).
 func (a *call) annuler() (jcs.Object, error) {
 	uid, id := str(a.body, "uid"), str(a.body, "signalementId")
 	if err := a.challenge(uid); err != nil {
@@ -338,17 +346,23 @@ func (a *call) annuler() (jcs.Object, error) {
 	var out jcs.Object
 	var notify bool
 	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
-		reports, err := w.List(titulaire(uid)+"/signalements", "", "", maxReports)
+		l, err := w.Get(titulaire(uid) + "/signalements/" + id)
+		s := &l
+		if err == nil && l.State != registre.Valid {
+			var reports []registre.Line
+			reports, err = w.List(titulaire(uid)+"/signalements", "", "", maxReports)
+			s = current(reports)
+		}
 		if err != nil {
 			return err
 		}
-		s := current(reports)
+		pending := s != nil && (s.Doc["annuleLe"] == nil || s.State == registre.Rejected)
 		switch {
 		case s == nil || lastSegment(s.Path) != id || !isDeath(*s):
 			return fail("message_refuse")
-		case s.Doc["annuleLe"] == nil && !w.Now.Before(at(s.Doc, "transmissibleLe")):
+		case pending && !w.Now.Before(at(s.Doc, "transmissibleLe")):
 			return fail("deja_transmis")
-		case s.Doc["annuleLe"] == nil:
+		case pending:
 			s.Doc["annuleLe"], s.Doc["annulePar"], notify = stamp(w.Now), "annulation", true
 			w.Put(s.Path, s.Doc)
 		}

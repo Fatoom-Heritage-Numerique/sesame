@@ -19,8 +19,7 @@ func TestOuvrirEcheance(t *testing.T) { // SOU-09, API.md §2.14 ; R-PARTAGE-08
 	if s["transmissibleLe"] != "2026-11-18T22:59:59.000Z" {
 		t.Fatalf("échéance : %v", s)
 	}
-	e.f.Clock.Set(time.Date(2026, 11, 18, 22, 58, 0, 0, time.UTC)) // 23 h 58, heure de Paris
-	tick(e)
+	e.walkTo(time.Date(2026, 11, 18, 22, 58, 0, 0, time.UTC)) // 23 h 58, heure de Paris
 	expect(t, e.open("b").openCode(p.code, p.lookup), 403, "code_refuse")
 	e.f.Clock.Set(time.Date(2026, 11, 18, 23, 0, 0, 0, time.UTC))
 	tick(e)

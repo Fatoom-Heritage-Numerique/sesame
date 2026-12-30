@@ -15,7 +15,7 @@ import (
 )
 
 // State est l'état d'une ligne lue : absente, valide, ou rejetée (sig
-// fausse, ou ecritLe à plus de 2 minutes de l'update_time, §6.3).
+// fausse, chemin qui n'est pas sa place, ou ecritLe à plus de 2 minutes de l'update_time, §6.3).
 type State int
 
 const (
@@ -31,15 +31,17 @@ const Freshness = 2 * time.Minute
 // du bucket des marqueurs, de KMS (registre_indisponible, API.md §6).
 var ErrUnavailable = errors.New("registre_indisponible")
 
-// Line est une ligne lue et vérifiée.
+// Line est une ligne lue et vérifiée ; Forged dit qu'elle est rejetée pour
+// sa sig ou son chemin, et non pour sa seule fraîcheur.
 type Line struct {
-	Path  string
-	Doc   jcs.Object
-	State State
+	Path   string
+	Doc    jcs.Object
+	State  State
+	Forged bool
 }
 
 // Registre écrit et lit le registre d'une instance : chaque document écrit
-// porte ecritLe et sa sig par registre-sign, chaque écriture avance l'époque
+// porte son chemin, ecritLe et sa sig par registre-sign, chaque écriture avance l'époque
 // et la chaîne de chaine/tete ; chaque lecture vérifie sig et fraîcheur.
 // Event reçoit les événements de borne (ligne_rejetee) ; lastEpoch est la
 // dernière époque écrite par l'instance (contrôle anti-retour).
@@ -79,7 +81,8 @@ func (r *Registre) verify(d ports.Doc) Line {
 	l.State = Rejected
 	le, _ := d.Data["ecritLe"].(string)
 	t, err := primitives.ReadTime(le)
-	if err == nil && d.UpdateTime.Sub(t).Abs() <= Freshness && VerifyLine(d.Data, r.keys) {
+	l.Forged = d.Data["chemin"] != d.Path || !VerifyLine(d.Data, r.keys)
+	if err == nil && d.UpdateTime.Sub(t).Abs() <= Freshness && !l.Forged {
 		l.State = Valid
 	} else if parts := strings.Split(d.Path, "/"); parts[0] == "titulaires" && len(parts) >= 2 && r.Event != nil {
 		coll := parts[0] // titulaires/{uid}, ou titulaires/{uid}/<collection>/{id}
@@ -142,8 +145,9 @@ func (w *Writer) List(collection, field, after string, max int) ([]Line, error) 
 // Put inscrit un document entier, écrit à la validation.
 func (w *Writer) Put(path string, doc jcs.Object) { w.docs = append(w.docs, Document{path, doc}) }
 
-func (r *Registre) sign(ctx context.Context, doc jcs.Object, now time.Time) error {
+func (r *Registre) sign(ctx context.Context, path string, doc jcs.Object, now time.Time) error {
 	delete(doc, "sig")
+	doc["chemin"] = path
 	doc["ecritLe"] = now.UTC().Format(primitives.TimeLayout)
 	msg, err := LineMessage(doc)
 	if err != nil {
@@ -191,7 +195,7 @@ func (r *Registre) Write(ctx context.Context, f func(w *Writer) error) error {
 			return fErr
 		}
 		for _, d := range w.docs {
-			if err := r.sign(ctx, d.Doc, w.Now); err != nil {
+			if err := r.sign(ctx, d.Path, d.Doc, w.Now); err != nil {
 				return err
 			}
 		}
@@ -201,7 +205,7 @@ func (r *Registre) Write(ctx context.Context, f func(w *Writer) error) error {
 			return err
 		}
 		head := jcs.Object{"epoque": epoch, "empreinte": hex.EncodeToString(sum)}
-		if err := r.sign(ctx, head, w.Now); err != nil {
+		if err := r.sign(ctx, Head, head, w.Now); err != nil {
 			return err
 		}
 		for _, d := range w.docs {

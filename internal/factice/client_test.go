@@ -392,6 +392,7 @@ func (e *env) advance(d time.Duration) {
 // put écrit un document signé comme Sésame l'écrirait, hors de la chaîne
 // (pour préparer un état : ouverture, plafond du PIN).
 func (e *env) put(path string, doc jcs.Object) {
+	doc["chemin"] = path
 	doc["ecritLe"] = e.now().Format(primitives.TimeLayout)
 	delete(doc, "sig")
 	msg, _ := registre.LineMessage(doc)

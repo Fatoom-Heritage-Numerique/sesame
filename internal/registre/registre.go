@@ -118,7 +118,8 @@ func Next(prev []byte, w Write) ([]byte, error) {
 }
 
 // VerifyChain rejoue la chaîne depuis l'époque 0 (32 octets nuls) : époques
-// 1, 2, … sans trou, sig de chaque document écrit, puis tête (epoque,
+// 1, 2, … sans trou, sig de chaque document écrit, champ chemin, s'il est
+// là, égal au chemin écrit (décision 0080), puis tête (epoque,
 // empreinte en hexadécimal, sig) égale au résultat.
 func VerifyChain(writes []Write, head jcs.Object, keys [][]byte) bool {
 	sum := make([]byte, 32)
@@ -127,7 +128,7 @@ func VerifyChain(writes []Write, head jcs.Object, keys [][]byte) bool {
 			return false
 		}
 		for _, d := range w.Documents {
-			if d.Doc != nil && !VerifyLine(d.Doc, keys) {
+			if at, ok := d.Doc["chemin"]; d.Doc != nil && !VerifyLine(d.Doc, keys) || ok && at != d.Path {
 				return false
 			}
 		}
