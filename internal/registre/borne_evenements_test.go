@@ -1,6 +1,7 @@
 package registre
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -8,7 +9,8 @@ import (
 
 type fixedClock struct{ t time.Time }
 
-func (c fixedClock) Now() time.Time { return c.t }
+func (c fixedClock) Now() time.Time                             { return c.t }
+func (c fixedClock) Sleep(context.Context, time.Duration) error { return nil }
 
 // Les événements d'une période n'ont pas d'autre plafond que le nombre de
 // ressources distinctes (ARCHITECTURE.md, borne du registre ; décision 0060) :

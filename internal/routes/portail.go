@@ -129,16 +129,26 @@ func deny(motif string) error { return denied{motif} }
 func (a *call) path(uid, coll, id string) string { return titulaire(uid) + "/" + coll + "/" + id }
 
 // edit relit le document path dans une écriture et y inscrit ce que f rend
-// (rien si f rend nil).
+// (rien si f rend nil) ; shut fait de même pour un geste qui ferme
+// (registre.Writer.Close).
 func (a *call) edit(path string, f func(l registre.Line) (jcs.Object, error)) error {
-	return a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
+	return a.rewrite(a.in.cfg.Horloge.Now(), path, f, func(w *registre.Writer, l registre.Line, doc jcs.Object) { w.Put(path, doc) })
+}
+
+func (a *call) shut(path string, f func(l registre.Line) (jcs.Object, error)) error {
+	return a.rewrite(a.in.cfg.Horloge.Now().Add(registre.MaxWait), path, f, (*registre.Writer).Close)
+}
+
+// rewrite fait l'écriture d'edit par put, sans attendre au-delà de until.
+func (a *call) rewrite(until time.Time, path string, f func(l registre.Line) (jcs.Object, error), put func(*registre.Writer, registre.Line, jcs.Object)) error {
+	return a.in.reg.WriteUntil(a.ctx, until, func(w *registre.Writer) error {
 		l, err := w.Get(path)
 		if err != nil {
 			return err
 		}
 		doc, err := f(l)
 		if doc != nil {
-			w.Put(path, doc)
+			put(w, l, doc)
 		}
 		return err
 	})
@@ -885,7 +895,7 @@ func (a *call) refuserRole() (jcs.Object, error) {
 	case s.Role != "gardien":
 		return nil, fail("role_insuffisant")
 	}
-	err = a.edit(titulaire(s.UID), func(l registre.Line) (jcs.Object, error) {
+	err = a.shut(titulaire(s.UID), func(l registre.Line) (jcs.Object, error) {
 		if l.State != registre.Valid || l.Doc["etat"] == "supprime" {
 			return nil, fail("session_expiree")
 		}

@@ -273,7 +273,7 @@ func TestEvaluer(t *testing.T) { // PEV-01, PEV-04, PEV-08, PEV-09, API.md §2.1
 	if n := len(e.sent("email")); n != 1 || !strings.Contains(e.sent("email")[0].Text, "11/11/2026 à 11 h 00") {
 		t.Fatalf("alertes : %v", e.sent("email"))
 	}
-	if o := c.evaluer(h, x); o["statut"] != 429.0 || str(sub(o, "details"), "reessayerLe") != "2026-11-11T10:01:00.000Z" {
+	if o := c.evaluer(h, x); o["statut"] != 429.0 || str(sub(o, "details"), "reessayerLe") != "2026-11-11T10:01:10.000Z" {
 		t.Fatalf("délai : %v", o) // 4ᵉ essai avant 1 min : trop_d_essais, sans décompte (PEV-02)
 	}
 	b := jcs.Object{"uid": h.uid, "idToken": e.idToken("autre"), "elementAveugle": b64(x)}

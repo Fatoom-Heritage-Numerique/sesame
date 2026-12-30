@@ -213,7 +213,8 @@ func (a *call) enroler() (jcs.Object, error) {
 	var enroleLe string
 	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
 		cur, err := w.Get(titulaire(uid))
-		if err != nil || cur.State != l.State || stampOf(cur) != stampOf(l) {
+		if err != nil || cur.State != l.State || cur.Doc["etat"] != l.Doc["etat"] || num(cur.Doc, "ktsGeneration") != current ||
+			!primitives.Equal(raw(cur.Doc, "cleViePub"), inscribed) { // ce que la preuve a jugé n'a pas changé
 			return registre.ErrUnavailable
 		}
 		doc := cur.Doc
@@ -221,10 +222,19 @@ func (a *call) enroler() (jcs.Object, error) {
 			now := stamp(w.Now)
 			doc = jcs.Object{"enroleLe": now, "vivantLe": now, "chartes": jcs.Object{}, "rolesRefuses": jcs.Object{},
 				"etat": "actif", "pinEvaluations": 0}
+			if marker != nil { // ligne recréée : son décès en cours reste lisible par son chemin (décision 0081)
+				if err := inscribeDeath(w, uid, doc); err != nil {
+					return err
+				}
+			}
 		}
 		doc["ktsGeneration"], doc["cleViePub"] = gen, b64(pub)
 		enroleLe = str(doc, "enroleLe")
-		w.Put(titulaire(uid), doc)
+		if l.State == registre.Valid && gen > current { // rotation
+			w.Close(cur, doc)
+		} else {
+			w.Put(titulaire(uid), doc)
+		}
 		return nil
 	})
 	if err != nil {
@@ -261,33 +271,31 @@ func (a *call) vie() (jcs.Object, error) {
 	var notes []note
 	retour := false
 	if l.State == registre.Rejected {
-		reports, opened, err := a.history(uid, str(l.Doc, "vivantLe"))
+		reports, opened, err := a.history(uid, l.Doc, str(l.Doc, "vivantLe"))
 		return a.lifeAnswer(l.Doc, reports, opened, false), err
 	}
 	var cur registre.Line
 	var previous, alive string
-	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error { // la preuve d'abord, seule : aucune autre ligne ne la retient (décision 0080)
+	until := a.now.Add(registre.MaxWait)                                     // une seule attente pour les deux écritures
+	err = a.in.reg.WriteUntil(a.ctx, until, func(w *registre.Writer) error { // la preuve d'abord, seule : aucune autre ligne ne la retient (décision 0080)
 		if cur, err = w.Get(titulaire(uid)); err != nil || cur.State != registre.Valid {
 			return registre.ErrUnavailable
 		}
+		w.Urgent = true
 		previous, alive = str(cur.Doc, "vivantLe"), stamp(w.Now)
 		cur.Doc["vivantLe"] = alive
-		w.Put(cur.Path, cur.Doc)
+		w.Close(cur, cur.Doc)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
-		reports, err := w.List(titulaire(uid)+"/signalements", "", "", maxReports)
+	err = a.in.reg.WriteUntil(a.ctx, until, func(w *registre.Writer) error {
+		reports, opened, err := history(w, uid, cur.Doc, previous)
 		if err != nil {
 			return err
 		}
-		opened, err := w.List(titulaire(uid)+"/ouvertures", "ouvertLe", previous, maxOpenings)
-		if err != nil {
-			return err
-		}
-		notes, retour = nil, false
+		notes, retour, w.Urgent = nil, false, true
 		closed := false
 		for _, s := range reports { // un signalement rejeté est laissé tel quel, sans retenir la preuve (décision 0080)
 			if s.State != registre.Valid || str(s.Doc, "source") != "inactivite" || s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil {
@@ -301,7 +309,7 @@ func (a *call) vie() (jcs.Object, error) {
 				s.Doc["closLe"], s.Doc["closPar"], closed = alive, "retour", true
 				notes = append(notes, note{"vieApresTransmission", jcs.Object{"uid": uid, "signalementId": id, "vivantLe": alive}})
 			}
-			w.Put(s.Path, s.Doc)
+			w.Close(s, s.Doc)
 		}
 		out, retour = a.lifeAnswer(cur.Doc, reports, opened, closed), closed
 		return nil

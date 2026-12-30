@@ -39,8 +39,9 @@ func TestCharteGeneration(t *testing.T) { // CHG-01, CHG-02, CHG-04, CHG-06, CHG
 	e.reject("titulaires/" + r.uid)
 	expect(t, c2.call("charte/generation", e.generation(c2, r, "p1", 1)), 409, "titulaire_indisponible")
 	k, c3 := enrolled(t, e, "u-chg-lim")
-	for i := range 30 {
-		ok(t, c3.call("charte/generation", e.generation(c3, k, "p"+itoa(int64(i)), 1)))
+	ok(t, c3.call("charte/generation", e.generation(c3, k, "q", 1)))
+	for range 29 { // refusés : un appel accepté attend que la ligne soit en place (ARCHITECTURE.md §6.3)
+		expect(t, c3.call("charte/generation", e.generation(c3, k, "q", 1)), 409, "generation_non_croissante")
 	}
 	expect(t, c3.call("charte/generation", e.generation(c3, k, "q", 1)), 429, "trop_d_appels")
 }
@@ -216,7 +217,7 @@ func TestAnnuler(t *testing.T) { // DAN-01 à DAN-09, API.md §2.9
 	o := ok(t, c.cancel(h, id))
 	e.f.Stockage.Set("Read:audit", false)
 	p := e.payload(str(o, "recu"), false)
-	if sub(o, "signalement")["annuleLe"] != "2026-11-11T10:00:00.000Z" || p["typ"] != "annulation" || p["annuleLe"] != sub(o, "signalement")["annuleLe"] {
+	if sub(o, "signalement")["annuleLe"] != "2026-11-11T10:00:20.000Z" || p["typ"] != "annulation" || p["annuleLe"] != sub(o, "signalement")["annuleLe"] {
 		t.Fatalf("annulation : %v", o)
 	}
 	if n := e.notes("signalementAnnule"); len(n) != 1 || n[0]["annulePar"] != "annulation" {

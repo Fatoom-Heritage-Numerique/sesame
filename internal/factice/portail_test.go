@@ -139,6 +139,7 @@ func (k *coffre) transmit(t *testing.T, source string) jcs.Object {
 	path := "titulaires/" + k.h.uid + "/signalements/" + str(s, "signalementId")
 	d := k.e.f.Base.Doc(path).Data
 	d["signaleLe"], d["transmissibleLe"] = stampOf(k.e.now().Add(-8*24*time.Hour)), stampOf(k.e.now().Add(-time.Second))
+	d["alertesEnvoyeesLe"] = jcs.Array{d["signaleLe"], stampOf(k.e.now().Add(-5 * 24 * time.Hour)), stampOf(k.e.now().Add(-2 * 24 * time.Hour))} // rappels partis à J3 et J6
 	k.e.put(path, d)
 	return s
 }

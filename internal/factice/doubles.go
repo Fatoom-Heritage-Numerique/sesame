@@ -24,8 +24,9 @@ var errDouble = errors.New("panne_simulee")
 
 // Clock est l'horloge : réelle, ou fixée par Set et avancée par Advance.
 type Clock struct {
-	mu    sync.Mutex
-	fixed time.Time
+	OnSleep func()
+	mu      sync.Mutex
+	fixed   time.Time
 }
 
 func (c *Clock) Now() time.Time {
@@ -35,6 +36,31 @@ func (c *Clock) Now() time.Time {
 		return time.Now().UTC().Truncate(time.Millisecond)
 	}
 	return c.fixed
+}
+
+// Sleep attend d ; une horloge fixe avance de d, sans attendre, puis appelle
+// OnSleep : ce qui se passe pendant l'attente.
+func (c *Clock) Sleep(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	fixed := !c.fixed.IsZero()
+	if fixed {
+		c.fixed = c.fixed.Add(d)
+	}
+	c.mu.Unlock()
+	if fixed {
+		if c.OnSleep != nil {
+			c.OnSleep()
+		}
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 // Set fixe l'heure ; Advance l'avance.
@@ -81,10 +107,11 @@ func (f *Faults) fail(op string) bool {
 // démarrage ; une version par clé. Pannes : "Encrypt", "Decrypt", "Sign".
 type KMS struct {
 	Faults
-	mu   sync.Mutex
-	sym  map[string]cipher.AEAD
-	sign map[string]*ecdsa.PrivateKey
-	kids map[string]string
+	OnSign func() // appelée à chaque signature : sa durée, avec une horloge fixe
+	mu     sync.Mutex
+	sym    map[string]cipher.AEAD
+	sign   map[string]*ecdsa.PrivateKey
+	kids   map[string]string
 }
 
 // NewKMS rend le double de KMS ; sessionKey et sessionKid viennent de la
@@ -125,6 +152,9 @@ func (k *KMS) Sign(_ context.Context, key string, msg []byte) ([]byte, error) {
 	p := k.sign[key]
 	if p == nil || k.fail("Sign") {
 		return nil, errDouble
+	}
+	if k.OnSign != nil {
+		k.OnSign()
 	}
 	h := sha256.Sum256(msg)
 	return ecdsa.SignASN1(rand.Reader, p, h[:])
@@ -253,7 +283,7 @@ func (t *tx) List(coll, field, after string, limit int) ([]ports.Doc, error) {
 			continue
 		}
 		if out = append(out, d); len(out) > limit {
-			return nil, errDouble
+			return nil, ports.ErrTooMany
 		}
 		t.reads[p] = s.version
 	}

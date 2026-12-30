@@ -112,7 +112,7 @@ func TestOptionA(t *testing.T) { // GAM-06, GAM-02, API.md §4.3
 
 func TestDeriveHorloge(t *testing.T) { // « Dérive d'horloge » (tests.md), API.md §2.13 ; R-PIN-15
 	drift := func(o *factice.Options) {
-		o.Decalage = map[string]time.Duration{"a": 2 * time.Minute, "b": -2 * time.Minute}
+		o.Decalage = map[string]time.Duration{"a": 2 * time.Second, "b": -2 * time.Second}
 	}
 	e := newEnv(t, manual, drift)
 	ok(t, e.amorcer("a"))
@@ -122,10 +122,10 @@ func TestDeriveHorloge(t *testing.T) { // « Dérive d'horloge » (tests.md), AP
 	h, c := enrolled(t, e, "u-derive")
 	x := element(t)
 	ok(t, e.run(func() jcs.Object { return c.depot(h, "nouveau_pin", x) }, false))
-	for range 3 { // essais 1 à 3, sans délai ; le 4ᵉ attend 1 min à l'heure du leader a (+2 min)
+	for range 3 { // essais 1 à 3, sans délai ; le 4ᵉ attend 1 min à l'heure du leader a (+2 s)
 		ok(t, e.run(func() jcs.Object { return c.evaluer(h, x) }, false))
 	}
-	next := e.now().Add(3 * time.Minute)
+	next := e.now().Add(time.Minute + 2*time.Second)
 	e.f.Net.Remove(vm("a")) // changement de leader
 	e.ticks(60)
 	nl := e.leader()
@@ -136,13 +136,13 @@ func TestDeriveHorloge(t *testing.T) { // « Dérive d'horloge » (tests.md), AP
 	if at := str(sub(r, "details"), "reessayerLe"); at != next.Format(primitives.TimeLayout) {
 		t.Fatalf("reessayerLe : %s, attendu %s", at, next.Format(primitives.TimeLayout))
 	}
-	shift := map[string]time.Duration{"b": -2 * time.Minute, "c": 0}[nl]
+	shift := map[string]time.Duration{"b": -2 * time.Second, "c": 0}[nl]
 	e.f.Clock.Set(next.Add(-shift - time.Second)) // heure du nouveau leader juste avant prochainEssaiLe
 	expect(t, try(), 429, "trop_d_essais")
 	e.f.Clock.Advance(time.Second)
 	ok(t, try())
-	if e.now().Before(next.Add(-2 * time.Minute)) {
-		t.Fatal("essai admis plus de 2 minutes avant l'heure renvoyée")
+	if e.now().Before(next.Add(-2 * time.Second)) {
+		t.Fatal("essai admis plus de 2 secondes avant l'heure renvoyée")
 	}
 	// Absence d'un votant comptée en ticks : un saut de l'heure murale
 	// n'admet pas la VM recréée avant 2 minutes.
@@ -153,14 +153,14 @@ func TestDeriveHorloge(t *testing.T) { // « Dérive d'horloge » (tests.md), AP
 	if e.g("a").ID() != "" {
 		t.Fatal("admise sur un saut de l'heure murale")
 	}
-	// Décalage au-delà de 2 minutes : ce qu'écrit cette VM est rejeté par le
+	// Décalage au-delà de 5 secondes : ce qu'écrit cette VM est rejeté par le
 	// contrôle de fraîcheur, jamais accepté. Elle écrit dès son démarrage
 	// (instances/{id}) : chaine/tete rejetée, aucune VM n'écrit plus au
 	// registre (échec fermé, registre_indisponible).
-	f := newEnv(t, manual, func(o *factice.Options) { o.Decalage = map[string]time.Duration{"c": 3 * time.Minute} })
+	f := newEnv(t, manual, func(o *factice.Options) { o.Decalage = map[string]time.Duration{"c": 6 * time.Second} })
 	k, ca := newTitulaire("u-derive3"), f.open("a")
 	expect(t, ca.call("enroler", ca.enrolBody(k, 1, k.pub, nil)), 503, "registre_indisponible")
-	if le := str(f.f.Base.Doc("chaine/tete").Data, "ecritLe"); le != t0.Add(3*time.Minute).Format(primitives.TimeLayout) {
+	if le := str(f.f.Base.Doc("chaine/tete").Data, "ecritLe"); le != t0.Add(6*time.Second).Format(primitives.TimeLayout) {
 		t.Fatalf("chaine/tete : %s", le)
 	}
 }

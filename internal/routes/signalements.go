@@ -2,6 +2,7 @@ package routes
 
 import (
 	"encoding/base64"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata" // heure de Paris dans une image sans fuseaux (registre.md, « Durées en mois »)
@@ -86,14 +87,50 @@ func openings(opened []registre.Line) jcs.Array {
 	return out
 }
 
-// history lit les signalements du titulaire et ses ouvertures postérieures
-// à since, sans rien écrire.
-func (a *call) history(uid, since string) (reports, opened []registre.Line, err error) {
-	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
-		if reports, err = w.List(titulaire(uid)+"/signalements", "", "", maxReports); err != nil {
-			return err
-		}
-		opened, err = w.List(titulaire(uid)+"/ouvertures", "ouvertLe", since, maxOpenings)
+// known lit les signalements de holder, ligne du titulaire uid ; au-delà du
+// plafond, le seul décès en cours que désigne dernierDeces, lu par son chemin,
+// ou ports.ErrTooMany s'il n'y en a pas (ARCHITECTURE.md §6.3 ; décision 0081).
+func known(w *registre.Writer, uid string, holder jcs.Object) ([]registre.Line, error) {
+	reports, err := w.List(titulaire(uid)+"/signalements", "", "", maxReports)
+	id := str(holder, "dernierDeces")
+	if err != ports.ErrTooMany || id == "" {
+		return reports, err
+	}
+	s, err := w.Get(titulaire(uid) + "/signalements/" + id)
+	if err == nil && (s.State == registre.Absent || s.State == registre.Valid && s.Doc["annuleLe"] != nil) {
+		err = ports.ErrTooMany
+	}
+	return []registre.Line{s}, err
+}
+
+// inscribeDeath inscrit dans holder, ligne recréée du titulaire uid, le décès
+// non annulé que Sésame a signé, s'il y en a un ; ports.ErrTooMany au-delà du
+// plafond.
+func inscribeDeath(w *registre.Writer, uid string, holder jcs.Object) error {
+	reports, err := w.List(titulaire(uid)+"/signalements", "", "", maxReports)
+	reports = slices.DeleteFunc(reports, func(s registre.Line) bool { return s.Forged })
+	if s := current(reports); s != nil && isDeath(*s) && s.Doc["annuleLe"] == nil {
+		holder["dernierDeces"] = lastSegment(s.Path)
+	}
+	return err
+}
+
+// history lit dans w les signalements du titulaire (known) et ses ouvertures
+// postérieures à since, aucune au-delà de leur plafond (décision 0081).
+func history(w *registre.Writer, uid string, holder jcs.Object, since string) (reports, opened []registre.Line, err error) {
+	if reports, err = known(w, uid, holder); err != nil {
+		return nil, nil, err
+	}
+	if opened, err = w.List(titulaire(uid)+"/ouvertures", "ouvertLe", since, maxOpenings); err == ports.ErrTooMany {
+		err = nil
+	}
+	return reports, opened, err
+}
+
+// history fait la même lecture, sans rien écrire.
+func (a *call) history(uid string, holder jcs.Object, since string) (reports, opened []registre.Line, err error) {
+	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) (err error) {
+		reports, opened, err = history(w, uid, holder, since)
 		return err
 	})
 	return reports, opened, err
@@ -119,7 +156,7 @@ func (a *call) etat() (jcs.Object, error) {
 	}
 	mark := sub(a.body, "repere")
 	since, _ := mark["ouvertures"].(string)
-	reports, opened, err := a.history(uid, since)
+	reports, opened, err := a.history(uid, l.Doc, since)
 	if err = or(err, sound(reports...)); err != nil {
 		return nil, err
 	}
@@ -169,7 +206,7 @@ func (a *call) charteGeneration() (jcs.Object, error) {
 	if _, err := a.signedLine(uid, msg, err, false); err != nil {
 		return nil, err
 	}
-	err = a.edit(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
+	err = a.shut(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
 		charters := sub(cur.Doc, "chartes")
 		old, ok := charters[contact].(float64)
 		switch {
@@ -211,7 +248,7 @@ func (a *call) alerteFiche() (jcs.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = a.edit(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
+	err = a.shut(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
 		switch {
 		case cur.State != registre.Valid:
 			return nil, registre.ErrUnavailable
@@ -241,7 +278,7 @@ func (a *call) supprimer() (jcs.Object, error) {
 	case l.State == registre.Absent:
 		return jcs.Object{"etat": "absent"}, nil
 	}
-	err = a.edit(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
+	err = a.shut(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
 		if cur.State != registre.Valid {
 			return nil, registre.ErrUnavailable
 		} else if cur.Doc["etat"] == "supprime" {
@@ -314,6 +351,10 @@ func (a *call) signaler() (jcs.Object, error) {
 			doc["preuveNom"] = b["preuveNom"]
 		}
 		w.Put(titulaire(uid)+"/signalements/"+id, doc)
+		if source != "inactivite" { // lu par son chemin si les signalements ne se listent plus (décision 0081)
+			cur.Doc["dernierDeces"] = id
+			w.Close(cur, cur.Doc)
+		}
 		created = &registre.Line{Path: titulaire(uid) + "/signalements/" + id, Doc: doc}
 		out = jcs.Object{"signalementId": id, "signaleLe": doc["signaleLe"], "transmissibleLe": doc["transmissibleLe"]}
 		return nil
@@ -340,17 +381,19 @@ func (a *call) annuler() (jcs.Object, error) {
 		return nil, err
 	}
 	msg, err := vie.CancelMessage(uid, id, str(a.body, "defi"))
-	if _, err := a.signedLine(uid, msg, err, true); err != nil {
+	holder, err := a.signedLine(uid, msg, err, true)
+	if err != nil {
 		return nil, err
 	}
 	var out jcs.Object
 	var notify bool
 	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
+		notify, w.Urgent = false, true
 		l, err := w.Get(titulaire(uid) + "/signalements/" + id)
 		s := &l
 		if err == nil && l.State != registre.Valid {
 			var reports []registre.Line
-			reports, err = w.List(titulaire(uid)+"/signalements", "", "", maxReports)
+			reports, err = known(w, uid, holder.Doc)
 			s = current(reports)
 		}
 		if err != nil {
@@ -364,7 +407,7 @@ func (a *call) annuler() (jcs.Object, error) {
 			return fail("deja_transmis")
 		case pending:
 			s.Doc["annuleLe"], s.Doc["annulePar"], notify = stamp(w.Now), "annulation", true
-			w.Put(s.Path, s.Doc)
+			w.Close(*s, s.Doc)
 		}
 		out = jcs.Object{"signalementId": id, "source": s.Doc["source"], "signaleLe": s.Doc["signaleLe"],
 			"transmissibleLe": s.Doc["transmissibleLe"], "annuleLe": s.Doc["annuleLe"]}

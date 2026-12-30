@@ -166,6 +166,11 @@ func (a *call) pinLine(uid string) (registre.Line, error) {
 	return l, nil
 }
 
+// maxChange borne l'attente d'un changement de grappe : avec la validation par
+// la majorité (10 secondes), le relais entre VM a répondu avant sa coupure
+// (25 secondes, ports.Lien).
+const maxChange = 12 * time.Second
+
 // depot : ligne, signature puis limite par uid, contrôle anti-retour avant
 // un changement de grappe, plafond, grappe_recente, mémoire, grappePin écrit
 // en transaction avant la validation (protocole-pin.md, « Écriture sûre »),
@@ -186,6 +191,12 @@ func (a *call) depot() (jcs.Object, error) {
 	}
 	gp := sub(l.Doc, "grappePin")
 	other := str(gp, "grappeId") != id && motif != "ouverture"
+	change := a.edit
+	if gp != nil { // d'une grappe à une autre : la date d'entrée ne doit plus pouvoir reculer (décision 0081)
+		change = func(path string, f func(registre.Line) (jcs.Object, error)) error {
+			return a.rewrite(a.now.Add(maxChange), path, f, (*registre.Writer).Close)
+		}
+	}
 	rec, has := g.Record(uid)
 	switch {
 	case other && !a.in.borne.UpToDate(a.ctx):
@@ -194,7 +205,7 @@ func (a *call) depot() (jcs.Object, error) {
 		return nil, fail("pin_bloque")
 	case other && gp != nil && a.now.Before(at(gp, "depuisLe").AddDate(0, 0, recentDays)):
 		return nil, fail("grappe_recente")
-	case !has && g.Full(), other && a.edit(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
+	case !has && g.Full(), other && change(titulaire(uid), func(cur registre.Line) (jcs.Object, error) {
 		if cur.State != registre.Valid || stampOf(cur) != stampOf(l) {
 			return nil, registre.ErrUnavailable
 		}
