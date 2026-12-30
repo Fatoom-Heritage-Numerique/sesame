@@ -2,7 +2,7 @@
 
 # 0080 · Une ligne du registre ne vaut qu'à sa place, un faux signalement ne retient pas les gestes du titulaire, et une reprise laisse un témoin
 
-**Date** : 2026-12-30 · **Statut** : actée (décision de l'opérateur) · revoit [0078](0078-ligne-rejetee-jamais-un-fait.md) · précise [0021](0021-registre-signe-et-borne-publique.md), [0040](0040-bornes-en-echec-hors-du-controle-anti-retour.md), [0051](0051-arret-de-plus-de-2-heures-et-premiere-version.md)
+**Date** : 2026-12-30 · **Statut** : actée (décision de l'opérateur) · revoit [0078](0078-ligne-rejetee-jamais-un-fait.md) · précise [0021](0021-registre-signe-et-borne-publique.md), [0040](0040-bornes-en-echec-hors-du-controle-anti-retour.md), [0051](0051-arret-de-plus-de-2-heures-et-premiere-version.md) · **revue depuis** ([0081](0081-retour-arriere-et-registre-noye.md))
 
 ## Contexte et menace
 
