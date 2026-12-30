@@ -551,7 +551,7 @@ func TestIdentite(t *testing.T) { // SID-01, SID-03, SID-04, SID-05, SID-06, SID
 	ok(t, c.sid("session/identite/bascule", id))
 	expect(t, c.sid("session/identite/demarrer", id), 423, "identite_bloquee")
 	ok(t, c.sid("session/fermer", id))
-	e.advance(24 * time.Hour)
+	e.walkTo(e.now().Add(24 * time.Hour))
 	c = e.open("b")
 	id = str(ok(t, c.openCode(p.code, p.lookup)), "sessionId")
 	ok(t, c.sid("session/identite/bascule", id))

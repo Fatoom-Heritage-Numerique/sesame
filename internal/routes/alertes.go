@@ -39,10 +39,19 @@ func (in *Instance) render(name string, kv ...string) (subject, text string) {
 // seul descellement d'alerte-seal, et par SMS en plus si elle porte un
 // téléphone ; un envoi refusé est réessayé 24 h, puis journalisé et publié
 // dans la borne (alerte_refusee, ressource uidMasque/object). Sans fiche,
-// rien ne part (LIM-08).
+// rien ne part (LIM-08) ; la fiche d'une ligne à la sig fausse ou hors de sa
+// place ne sert jamais : rien ne part, alerte_refusee (décision 0080).
 func (in *Instance) alert(ctx context.Context, uid, name, object string, kv ...string) {
 	l, err := in.reg.Read(ctx, titulaire(uid))
 	gen := num(l.Doc, "ficheGeneration")
+	lost := func() {
+		in.log("alerte_refusee", uid, name)
+		in.borne.Signal("alerte_refusee", registre.Masque(uid)+"/"+object)
+	}
+	if err == nil && l.Forged {
+		lost()
+		return
+	}
 	if err != nil || gen == 0 {
 		return
 	}
@@ -51,10 +60,6 @@ func (in *Instance) alert(ctx context.Context, uid, name, object string, kv ...s
 	plain, err := in.cfg.KMS.Decrypt(ctx, ports.AlerteSeal, sealed, aad)
 	f, err2 := vie.ReadAlert(plain, uid, gen)
 	clear(plain)
-	lost := func() {
-		in.log("alerte_refusee", uid, name)
-		in.borne.Signal("alerte_refusee", registre.Masque(uid)+"/"+object)
-	}
 	if err != nil || err2 != nil {
 		lost()
 		return

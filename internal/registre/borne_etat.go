@@ -3,6 +3,7 @@ package registre
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"sync"
 	"time"
 
@@ -66,6 +67,7 @@ type Borne struct {
 	listed                              []Deposited
 	keys                                map[string][]byte
 	ownSeen, unreadable                 bool
+	marked                              time.Time // timeCreated du témoin de reprise
 }
 
 // Signal note un événement (type, ressource) à sa première occurrence de la
@@ -83,14 +85,28 @@ func (b *Borne) Signal(kind, resource string) {
 }
 
 // Load lit les clés de session-sign (toute version activée) et les bornes des
-// 3 dernières heures, au démarrage.
+// 3 dernières heures, au démarrage ; une version en reprise crée d'abord son
+// témoin en création seule, ou relit celui qui existe : sans lui, le démarrage
+// est refusé (§6.3, §8.1 ; décision 0080).
 func (b *Borne) Load(ctx context.Context) error {
 	keys, err := b.KMS.PublicKeys(ctx, ports.SessionSign)
 	if err != nil {
 		return ErrUnavailable
 	}
+	var marked time.Time
+	if b.Reprise != nil {
+		name := "reprises/" + b.ImageDigest + ".json"
+		if err := b.Stockage.Create(ctx, ports.BucketAudit, name, []byte("{}")); err != nil && !errors.Is(err, ports.ErrExists) {
+			return ErrUnavailable
+		}
+		objs, err := b.Stockage.List(ctx, ports.BucketAudit, name, 1)
+		if err != nil || len(objs) != 1 {
+			return ErrUnavailable
+		}
+		marked = objs[0].Created
+	}
 	b.mu.Lock()
-	b.keys = keys
+	b.keys, b.marked = keys, marked
 	b.mu.Unlock()
 	return b.relist(ctx)
 }
@@ -139,7 +155,8 @@ func (b *Borne) UpToDate(ctx context.Context) bool {
 		bornes = own
 	}
 	ref, ok := Reference(bornes, b.keys, b.Horloge.Now())
-	if b.Reprise != nil && !ok && !b.ownSeen && len(bornes) == 0 {
+	// La constante ne sert que sans aucune borne, 2 h au plus après le témoin.
+	if b.Reprise != nil && !ok && !b.ownSeen && len(bornes) == 0 && b.Horloge.Now().Sub(b.marked) <= maxAge {
 		ref, ok = b.Reprise.Epoque, true
 	}
 	b.ownSeen = b.ownSeen || (b.Reprise != nil && len(bornes) > 0)

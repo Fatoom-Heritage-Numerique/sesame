@@ -69,7 +69,7 @@ func TestLettreEtInvitation(t *testing.T) { // SOU-03, SOU-04, SOU-05, SOU-08, S
 	lookup := cles.IndexAcces(code)
 	inv := e.f.Base.Doc("invitations/" + lookup).Data
 	if letter["invitationLookup"] != lookup || letter["statut"] != "commandee" || letter["reserveeLe"] != nil || inv["contactId"] != l.contact ||
-		len(inv) != 5 || !strings.Contains(string(e.f.Post.Sent()[0].PDF), "Texte de test lettre_deces. L\xe9a Jean Dupont") {
+		len(inv) != 6 || !strings.Contains(string(e.f.Post.Sent()[0].PDF), "Texte de test lettre_deces. L\xe9a Jean Dupont") {
 		t.Fatalf("lettre : %v %v", letter, inv)
 	}
 	for _, n := range e.notes("lettreEnvoyee") {

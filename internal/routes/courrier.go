@@ -29,12 +29,12 @@ func inviteExpiry(transmissible time.Time) string {
 	return stamp(transmissible.In(paris).AddDate(1, 0, 0))
 }
 
-// open rend le signalement dont la transmission est en cours (à terme, non
-// annulé, non clos), le plus ancien, ou nil.
-func open(reports []registre.Line, now time.Time) *registre.Line {
+// open rend le signalement dont la transmission est en cours (due), le plus
+// ancien, ou nil.
+func open(reports []registre.Line, alive, now time.Time) *registre.Line {
 	var first *registre.Line
 	for i, s := range reports {
-		if s.Doc["annuleLe"] == nil && s.Doc["closLe"] == nil && !now.Before(at(s.Doc, "transmissibleLe")) &&
+		if due(s, alive, now) &&
 			(first == nil || at(s.Doc, "signaleLe").Before(at(first.Doc, "signaleLe"))) {
 			first = &reports[i]
 		}
@@ -143,7 +143,7 @@ func (a *call) secours() (jcs.Object, error) {
 	reports, err := a.reports(uid)
 	letter, err2 := a.in.reg.Read(a.ctx, a.path(uid, "lettres", contact))
 	err2 = or(err2, sound(letter))
-	report := open(reports, a.now)
+	report := open(reports, at(l.Doc, "vivantLe"), a.now)
 	switch {
 	case err != nil || err2 != nil:
 		return nil, or(err, err2)
@@ -204,15 +204,16 @@ func (in *Instance) hourly(ctx context.Context) {
 	for _, h := range holders {
 		uid := lastSegment(h.Path)
 		reports, err := a.reports(uid)
-		if err == nil || err == errRejected {
-			a.lost(uid, seen)
-			a.redactions(uid)
-		}
-		if err != nil || h.State != registre.Valid || h.Doc["etat"] == "supprime" {
+		if err != nil && err != errRejected {
 			continue
 		}
-		a.reminders(uid, reports)
-		if in.borne.UpToDate(ctx) {
+		a.lost(uid, seen)
+		a.redactions(uid)
+		if h.State != registre.Valid || h.Doc["etat"] == "supprime" {
+			continue
+		}
+		a.reminders(uid, h, reports)
+		if err == nil && in.borne.UpToDate(ctx) {
 			a.letters(uid, h, reports)
 		}
 	}
@@ -231,12 +232,13 @@ func (a *call) reserve(path string, f func(doc jcs.Object) bool) bool {
 	return done
 }
 
-// reminders envoie les rappels J3 et J6 d'un signalement non annulé et non
-// clos, réservés dans alertesEnvoyeesLe (versions-et-alertes.md).
-func (a *call) reminders(uid string, reports []registre.Line) {
+// reminders envoie les rappels J3 et J6 de chaque signalement valide et non
+// éteint, même si un autre est rejeté, réservés dans alertesEnvoyeesLe
+// (versions-et-alertes.md ; décision 0080).
+func (a *call) reminders(uid string, h registre.Line, reports []registre.Line) {
 	for _, s := range reports {
 		sent, _ := s.Doc["alertesEnvoyeesLe"].(jcs.Array)
-		if n := len(sent); s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil || n < 1 || n > 2 ||
+		if n := len(sent); s.State != registre.Valid || over(s, at(h.Doc, "vivantLe")) || n < 1 || n > 2 ||
 			a.now.Before(at(s.Doc, "signaleLe").Add(time.Duration(n)*72*time.Hour)) {
 			continue
 		}
@@ -312,9 +314,9 @@ func (a *call) redactions(uid string) {
 // vérifié pendant une inactivité transmise (« Transmission après décès »,
 // étape 7), puis suivi, nouveaux envois, renvois et reprises.
 func (a *call) letters(uid string, h registre.Line, reports []registre.Line) {
-	first := open(reports, a.now)
+	first := open(reports, at(h.Doc, "vivantLe"), a.now)
 	for _, s := range reports {
-		if s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil || a.now.Before(at(s.Doc, "transmissibleLe")) || s.Doc["lettresEnvoyeesLe"] != nil ||
+		if !due(s, at(h.Doc, "vivantLe"), a.now) || s.Doc["lettresEnvoyeesLe"] != nil ||
 			!a.reserve(s.Path, func(d jcs.Object) bool { d["lettresEnvoyeesLe"] = stamp(a.now); return true }) {
 			continue
 		}

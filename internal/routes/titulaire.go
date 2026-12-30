@@ -119,9 +119,11 @@ func (a *call) unavailable(l registre.Line, marker []byte, rejected bool) error 
 	return nil
 }
 
+// signed vérifie la signature de msg par la cleViePub de l ; une ligne à la
+// sig fausse ou hors de sa place n'en vérifie aucune (ARCHITECTURE.md §6.3).
 func (a *call) signed(l registre.Line, msg []byte, err error) error {
 	pub, _ := primitives.B64(str(l.Doc, "cleViePub"))
-	if err != nil || !vie.Verify(pub, msg, str(a.body, "signature")) {
+	if err != nil || l.Forged || !vie.Verify(pub, msg, str(a.body, "signature")) {
 		return fail("message_refuse")
 	}
 	return nil
@@ -262,42 +264,45 @@ func (a *call) vie() (jcs.Object, error) {
 		reports, opened, err := a.history(uid, str(l.Doc, "vivantLe"))
 		return a.lifeAnswer(l.Doc, reports, opened, false), err
 	}
-	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
-		cur, err := w.Get(titulaire(uid))
-		if err != nil || cur.State != registre.Valid {
+	var cur registre.Line
+	var previous, alive string
+	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error { // la preuve d'abord, seule : aucune autre ligne ne la retient (décision 0080)
+		if cur, err = w.Get(titulaire(uid)); err != nil || cur.State != registre.Valid {
 			return registre.ErrUnavailable
 		}
+		previous, alive = str(cur.Doc, "vivantLe"), stamp(w.Now)
+		cur.Doc["vivantLe"] = alive
+		w.Put(cur.Path, cur.Doc)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
 		reports, err := w.List(titulaire(uid)+"/signalements", "", "", maxReports)
 		if err != nil {
 			return err
 		}
-		previous := str(cur.Doc, "vivantLe")
 		opened, err := w.List(titulaire(uid)+"/ouvertures", "ouvertLe", previous, maxOpenings)
 		if err != nil {
 			return err
 		}
 		notes, retour = nil, false
-		if sound(reports...) != nil { // répondue, non inscrite (ARCHITECTURE.md §6.3)
-			out = a.lifeAnswer(cur.Doc, reports, opened, false)
-			return nil
-		}
 		closed := false
-		for _, s := range reports {
-			if str(s.Doc, "source") != "inactivite" || s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil {
+		for _, s := range reports { // un signalement rejeté est laissé tel quel, sans retenir la preuve (décision 0080)
+			if s.State != registre.Valid || str(s.Doc, "source") != "inactivite" || s.Doc["annuleLe"] != nil || s.Doc["closLe"] != nil {
 				continue
 			}
 			id := lastSegment(s.Path)
 			if w.Now.Before(at(s.Doc, "transmissibleLe")) {
-				s.Doc["annuleLe"], s.Doc["annulePar"] = stamp(w.Now), "preuve_de_vie"
-				notes = append(notes, note{"signalementAnnule", jcs.Object{"uid": uid, "signalementId": id, "annulePar": "preuve_de_vie", "annuleLe": stamp(w.Now)}})
+				s.Doc["annuleLe"], s.Doc["annulePar"] = alive, "preuve_de_vie"
+				notes = append(notes, note{"signalementAnnule", jcs.Object{"uid": uid, "signalementId": id, "annulePar": "preuve_de_vie", "annuleLe": alive}})
 			} else {
-				s.Doc["closLe"], s.Doc["closPar"], closed = stamp(w.Now), "retour", true
-				notes = append(notes, note{"vieApresTransmission", jcs.Object{"uid": uid, "signalementId": id, "vivantLe": stamp(w.Now)}})
+				s.Doc["closLe"], s.Doc["closPar"], closed = alive, "retour", true
+				notes = append(notes, note{"vieApresTransmission", jcs.Object{"uid": uid, "signalementId": id, "vivantLe": alive}})
 			}
 			w.Put(s.Path, s.Doc)
 		}
-		cur.Doc["vivantLe"] = stamp(w.Now)
-		w.Put(cur.Path, cur.Doc)
 		out, retour = a.lifeAnswer(cur.Doc, reports, opened, closed), closed
 		return nil
 	})
@@ -329,5 +334,5 @@ const (
 func (a *call) lifeAnswer(doc jcs.Object, reports, opened []registre.Line, closedNow bool) jcs.Object {
 	present, blocked, _ := a.pinState(registre.Line{Doc: doc})
 	return jcs.Object{"vivantLe": str(doc, "vivantLe"), "ktsGeneration": num(doc, "ktsGeneration"), "signalement": reportOut(current(reports)),
-		"transmis": closedNow || transmitted(reports, a.now), "pinPresent": present, "pinBloque": blocked, "ouvertures": openings(opened)}
+		"transmis": closedNow || transmission(reports, at(doc, "vivantLe"), a.now) != "", "pinPresent": present, "pinBloque": blocked, "ouvertures": openings(opened)}
 }
