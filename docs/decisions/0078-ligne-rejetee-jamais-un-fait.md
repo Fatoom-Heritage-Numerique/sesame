@@ -2,7 +2,7 @@
 
 # 0078 · Une ligne rejetée du registre ne vaut jamais comme un fait inscrit
 
-**Date** : 2026-12-23 · **Statut** : actée (décision de l'opérateur)
+**Date** : 2026-12-23 · **Statut** : actée (décision de l'opérateur) · **revue depuis** ([0080](0080-ligne-a-sa-place-et-temoin-de-reprise.md))
 
 ## Contexte et menace
 
