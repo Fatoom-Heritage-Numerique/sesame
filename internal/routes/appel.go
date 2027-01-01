@@ -82,6 +82,7 @@ type call struct {
 	ip       string
 	ua       any               // User-Agent tronqué à 256 caractères, nil s'il manque (API.md §5.5)
 	held     *sessions.Session // session verrouillée par l'appel
+	rang     int64             // rang des dépôts du PIN au tirage du défi (décision 0082)
 	overflow time.Time         // fin de fenêtre d'une limite IP ou canal dépassée
 }
 

@@ -42,6 +42,7 @@ type Channel struct {
 type challenge struct {
 	uid    string
 	expiry time.Time
+	rang   int64
 }
 
 // Table tient les canaux d'une instance, au plus limit, et le filtre de Bloom
@@ -170,8 +171,9 @@ func (t *Table) CloseIdle(now time.Time) {
 }
 
 // DrawChallenge lie un défi au canal et à l'uid pour 5 minutes (API.md
-// §1.5) ; au-delà de MaxChallenges défis vivants, il n'est pas gardé.
-func (t *Table) DrawChallenge(c *Channel, value, uid string, now time.Time) {
+// §1.5), avec le rang des dépôts du PIN à cet instant (décision 0082) ;
+// au-delà de MaxChallenges défis vivants, il n'est pas gardé.
+func (t *Table) DrawChallenge(c *Channel, value, uid string, rang int64, now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if c.challenges == nil {
@@ -183,18 +185,18 @@ func (t *Table) DrawChallenge(c *Channel, value, uid string, now time.Time) {
 		}
 	}
 	if len(c.challenges) < MaxChallenges {
-		c.challenges[value] = challenge{uid, now.Add(ChallengeLife)}
+		c.challenges[value] = challenge{uid, now.Add(ChallengeLife), rang}
 	}
 }
 
-// ConsumeChallenge efface le défi présenté sur ce canal et dit s'il était
-// valable : tiré sur ce canal, pour cet uid, depuis moins de 5 minutes.
-func (t *Table) ConsumeChallenge(c *Channel, value, uid string, now time.Time) bool {
+// ConsumeChallenge efface le défi présenté sur ce canal, rend son rang et dit
+// s'il était valable : tiré sur ce canal, pour cet uid, depuis moins de 5 minutes.
+func (t *Table) ConsumeChallenge(c *Channel, value, uid string, now time.Time) (int64, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	d, ok := c.challenges[value]
 	delete(c.challenges, value)
-	return ok && d.uid == uid && now.Before(d.expiry)
+	return d.rang, ok && d.uid == uid && now.Before(d.expiry)
 }
 
 // Note garde sur le canal la dernière évaluation (API.md §2.13), qui remplace

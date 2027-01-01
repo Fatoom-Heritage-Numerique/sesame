@@ -14,23 +14,27 @@ var Delays = [Tries]time.Duration{0, 0, 0, time.Minute, 5 * time.Minute, 15 * ti
 // Record est l'enregistrement du PIN d'un titulaire, en mémoire de la grappe
 // seulement (docs/technique/sesame/protocole-pin.md) : cleOprf (nil au
 // plafond), essaisRestants, prochainEssaiLe (zéro après une remise à 10),
-// creeLe et le compteur des évaluations décomptées.
+// creeLe, le compteur des évaluations décomptées et le nombre de dépôts
+// nouveau_pin et redepot appliqués, le rang qui les ordonne (décision 0082).
 type Record struct {
 	Key     []byte
 	Left    int
 	Next    time.Time
 	Created time.Time
 	Evals   int64
+	Depots  int64
 }
 
 // Op est une opération validée par la majorité : un dépôt (Motif non vide,
 // Key tirée par le leader, sauf pour ouverture) ou un essai, à l'heure At du
-// leader.
+// leader. Rang est le nombre de dépôts appliqués quand le défi d'un nouveau_pin
+// ou d'un redepot a été tiré.
 type Op struct {
 	UID   string    `json:"uid"`
 	Motif string    `json:"motif,omitempty"`
 	Key   []byte    `json:"cle,omitempty"`
 	At    time.Time `json:"le"`
+	Rang  int64     `json:"rang,omitempty"`
 }
 
 // Apply applique op à records, sans E/S ni panique, et rend le code du refus
@@ -56,6 +60,8 @@ func Apply(records map[string]*Record, op Op) (string, *Record) {
 		return "", r
 	case op.Motif != "ouverture" && op.Motif != "redepot" && op.Motif != "nouveau_pin", op.Motif != "ouverture" && len(op.Key) != 32:
 		return "message_refuse", r
+	case op.Motif != "ouverture" && op.Rang != rang(r): // un dépôt a été appliqué depuis le défi
+		return "defi_invalide", r
 	case r == nil && op.Motif == "ouverture":
 		return "pin_indisponible", r
 	case r == nil:
@@ -69,6 +75,14 @@ func Apply(records map[string]*Record, op Op) (string, *Record) {
 	}
 	if op.Motif != "ouverture" {
 		r.Key = op.Key
+		r.Depots++
 	}
 	return "", r
+}
+
+func rang(r *Record) int64 {
+	if r == nil {
+		return 0
+	}
+	return r.Depots
 }

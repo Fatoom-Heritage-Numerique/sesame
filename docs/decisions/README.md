@@ -89,3 +89,4 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0079](0079-testeurs-avant-la-premiere-publication-au-public.md) | Avant la première publication de l'app au public : clients disponibles aux testeurs des boutiques avant la mise en service | 2026-12-30 |
 | [0080](0080-ligne-a-sa-place-et-temoin-de-reprise.md) | Une ligne du registre ne vaut qu'à sa place, un faux signalement ne retient pas les gestes du titulaire, et une reprise laisse un témoin | 2026-12-30 · revue depuis 0081 |
 | [0081](0081-retour-arriere-et-registre-noye.md) | Un geste qui ferme attend que les versions d'avant soient périmées, et trop de lignes ne cachent pas un décès | 2026-12-30 |
+| [0082](0082-un-depot-du-pin-perime-est-refuse.md) | Un dépôt du PIN dont le défi précède un autre dépôt est refusé | 2027-01-01 |

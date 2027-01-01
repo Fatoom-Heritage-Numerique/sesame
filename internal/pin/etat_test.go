@@ -47,6 +47,7 @@ func TestCompteurPin(t *testing.T) {
 		if a.Motif != "" && a.Motif != "ouverture" {
 			op.Key = make([]byte, 32)
 			op.Key[0] = byte(i + 1)
+			op.Rang = rang(records["u"]) // chaque dépôt part d'un défi tiré juste avant lui
 		}
 		code, r := Apply(records, op)
 		want := v.Apres[i]
@@ -81,4 +82,43 @@ func TestApplySansPanique(t *testing.T) { // « Entrées malformées »
 	if len(records) != 0 {
 		t.Fatal("enregistrement créé par une entrée refusée")
 	}
+}
+
+// TestRangDesDepots : un nouveau_pin ou un redepot ne s'applique que si aucun
+// dépôt ne l'a été depuis le tirage de son défi (décision 0082).
+func TestRangDesDepots(t *testing.T) { // API.md §1.5, §2.12
+	records := map[string]*Record{}
+	at := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	depot := func(motif string, mark byte, rang int64) string {
+		op := Op{UID: "u", Motif: motif, At: at, Rang: rang}
+		if motif != "ouverture" {
+			op.Key = make([]byte, 32)
+			op.Key[0] = mark
+		}
+		code, _ := Apply(records, op)
+		return code
+	}
+	check := func(mark byte, depots int64, left int) {
+		t.Helper()
+		if r := records["u"]; r.Key[0] != mark || r.Depots != depots || r.Left != left {
+			t.Fatalf("enregistrement : %+v", r)
+		}
+	}
+	if depot("nouveau_pin", 9, 1) != "defi_invalide" || len(records) != 0 { // rang d'une autre grappe, enregistrement absent
+		t.Fatal("rang 1 admis sans enregistrement")
+	}
+	if depot("nouveau_pin", 1, 0) != "" || depot("nouveau_pin", 2, 0) != "defi_invalide" || depot("redepot", 2, 0) != "defi_invalide" {
+		t.Fatal("deux premiers dépôts concurrents admis")
+	}
+	check(1, 1, 10)
+	Apply(records, Op{UID: "u", At: at}) // un essai et une ouverture ne changent pas le rang
+	check(1, 1, 9)
+	if depot("ouverture", 0, 0) != "" || depot("redepot", 3, 1) != "" || depot("nouveau_pin", 4, 1) != "defi_invalide" {
+		t.Fatal("ouverture refusée ou dépôt périmé admis")
+	}
+	check(3, 2, 10)
+	if depot("nouveau_pin", 5, 3) != "defi_invalide" || depot("nouveau_pin", 5, 2) != "" {
+		t.Fatal("rang suivant")
+	}
+	check(5, 3, 10)
 }

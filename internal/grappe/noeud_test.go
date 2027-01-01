@@ -80,7 +80,7 @@ func TestJournalBorne(t *testing.T) { // « Journal Raft borné » : instantané
 	b, n := seul(t)
 	key, _ := pin.NewKey(make([]byte, 32))
 	for i := range 3 * SnapEvery {
-		b.propose(n, entry{Op: &pin.Op{UID: "u" + strconv.Itoa(i%100), Motif: "nouveau_pin", Key: key, At: t0}})
+		b.propose(n, entry{Op: &pin.Op{UID: "u" + strconv.Itoa(i%100), Motif: "nouveau_pin", Key: key, At: t0, Rang: int64(i / 100)}})
 	}
 	first, _ := n.st.FirstIndex()
 	last, _ := n.st.LastIndex()
@@ -101,7 +101,7 @@ func TestJournalBorne(t *testing.T) { // « Journal Raft borné » : instantané
 		b.ready(n)
 		b.pump()
 	}
-	if len(l.s.records) != 100 || l.s.nodes[1].VM != "vm-1" || l.applied < n.snap {
+	if len(l.s.records) != 100 || l.s.records["u0"].Depots != 3*SnapEvery/100 || l.s.nodes[1].VM != "vm-1" || l.applied < n.snap {
 		t.Fatalf("apprenant : %d enregistrements, appliqué %d", len(l.s.records), l.applied)
 	}
 }
@@ -129,11 +129,11 @@ func TestInstantaneSansPanique(t *testing.T) { // instantané : relu à l'identi
 	s.id, s.places["vm-a"] = "id", "z"
 	s.nodes[7] = Membre{"n", "vm-a", "z", "c"}
 	s.removed["vieux"] = true
-	s.records["u"] = &pin.Record{Key: make([]byte, 32), Left: 3, Next: t0, Created: t0, Evals: 7}
+	s.records["u"] = &pin.Record{Key: make([]byte, 32), Left: 3, Next: t0, Created: t0, Evals: 7, Depots: 5}
 	s.records["v"] = &pin.Record{Left: 0, Created: t0, Evals: 10}
 	b := s.encode()
 	got, ok := decode(b)
-	if !ok || got.id != "id" || got.nodes[7] != s.nodes[7] || !got.removed["vieux"] || got.records["u"].Evals != 7 ||
+	if !ok || got.id != "id" || got.nodes[7] != s.nodes[7] || !got.removed["vieux"] || got.records["u"].Evals != 7 || got.records["u"].Depots != 5 || got.records["v"].Depots != 0 ||
 		!got.records["u"].Next.Equal(t0) || got.records["v"].Key != nil || !got.records["v"].Next.IsZero() {
 		t.Fatalf("instantané relu : %+v", got)
 	}

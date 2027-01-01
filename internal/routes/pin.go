@@ -69,7 +69,7 @@ func (a *call) toLeader() (jcs.Object, error) {
 	if a.in.grappe.Leader() {
 		return a.atLeader()
 	}
-	r, ok := a.in.grappe.Relay(a.ctx, "/interne/relais", jcs.Object{"route": a.name, "corps": a.body,
+	r, ok := a.in.grappe.Relay(a.ctx, "/interne/relais", jcs.Object{"route": a.name, "corps": a.body, "rang": a.rang,
 		"canal": jcs.Object{"instanceId": a.in.ID, "cliPub": b64([]byte(a.ch.Key))}})
 	if _, st := r["statut"].(float64); !ok || !st {
 		return nil, fail("pin_indisponible_temporaire")
@@ -79,9 +79,9 @@ func (a *call) toLeader() (jcs.Object, error) {
 
 // Relay exécute au leader une route relayée par une autre VM.
 func (in *Instance) Relay(ctx context.Context, req jcs.Object) jcs.Object {
-	a := &call{ctx: ctx, in: in, name: str(req, "route"), body: sub(req, "corps"), now: in.cfg.Horloge.Now()}
+	a := &call{ctx: ctx, in: in, name: str(req, "route"), body: sub(req, "corps"), rang: num(req, "rang"), now: in.cfg.Horloge.Now()}
 	r, ok := table[a.name]
-	if a.r = &r; !ok || a.name != "pin/deposer" && a.name != "pin/evaluer" && a.name != "grappe/membres" || !valid(a.body, r.fields) {
+	if a.r = &r; !ok || a.name != "pin/deposer" && a.name != "pin/evaluer" && a.name != "grappe/membres" || !valid(a.body, r.fields) || req["rang"] == nil {
 		return response(nil, fail("message_refuse"))
 	}
 	return response(a.atLeader())
@@ -171,7 +171,8 @@ func (a *call) pinLine(uid string) (registre.Line, error) {
 // (25 secondes, ports.Lien).
 const maxChange = 12 * time.Second
 
-// depot : ligne, signature puis limite par uid, contrôle anti-retour avant
+// depot : ligne, signature puis limite par uid, rang du défi (un dépôt
+// appliqué depuis le périme, décision 0082), contrôle anti-retour avant
 // un changement de grappe, plafond, grappe_recente, mémoire, grappePin écrit
 // en transaction avant la validation (protocole-pin.md, « Écriture sûre »),
 // validation par la majorité, recopie, évaluation.
@@ -199,6 +200,8 @@ func (a *call) depot() (jcs.Object, error) {
 	}
 	rec, has := g.Record(uid)
 	switch {
+	case motif != "ouverture" && a.rang != rec.Depots:
+		return nil, fail("defi_invalide")
 	case other && !a.in.borne.UpToDate(a.ctx):
 		return nil, fail("reessayer_plus_tard")
 	case has && rec.Left == 0 && motif != "nouveau_pin":
@@ -223,7 +226,7 @@ func (a *call) depot() (jcs.Object, error) {
 			return nil, fail("pin_indisponible_temporaire")
 		}
 	}
-	code, rec, err := g.Propose(a.ctx, pin.Op{UID: uid, Motif: motif, Key: key, At: a.now})
+	code, rec, err := g.Propose(a.ctx, pin.Op{UID: uid, Motif: motif, Key: key, At: a.now, Rang: a.rang})
 	switch {
 	case err != nil:
 		return nil, fail("pin_indisponible_temporaire")
