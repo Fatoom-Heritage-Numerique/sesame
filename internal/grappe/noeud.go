@@ -203,7 +203,7 @@ func (s etat) encode() []byte {
 		if r.Next.IsZero() {
 			next = 0
 		}
-		for _, v := range []int64{int64(r.Left), next, r.Created.UnixMilli(), r.Evals} {
+		for _, v := range []int64{int64(r.Left), next, r.Created.UnixMilli(), r.Evals, r.Depots} {
 			b = binary.AppendVarint(b, v)
 		}
 	}
@@ -248,8 +248,8 @@ func decode(b []byte) (etat, bool) {
 	}
 	for k, records := uint64(0), u(); k < records && !bad; k++ {
 		uid, key := str(), []byte(str())
-		left, next, created, evals := i(), i(), i(), i()
-		r := &pin.Record{Key: key, Left: int(left), Next: time.UnixMilli(next).UTC(), Created: time.UnixMilli(created).UTC(), Evals: evals}
+		left, next, created, evals, depots := i(), i(), i(), i(), i()
+		r := &pin.Record{Key: key, Left: int(left), Next: time.UnixMilli(next).UTC(), Created: time.UnixMilli(created).UTC(), Evals: evals, Depots: depots}
 		if next == 0 {
 			r.Next = time.Time{}
 		}

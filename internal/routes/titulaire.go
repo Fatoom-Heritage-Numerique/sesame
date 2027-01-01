@@ -85,7 +85,8 @@ func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 func titulaire(uid string) string { return "titulaires/" + uid }
 
 func (a *call) challenge(uid string) error {
-	if !a.in.table.ConsumeChallenge(a.ch, str(a.body, "defi"), uid, a.now) {
+	var ok bool
+	if a.rang, ok = a.in.table.ConsumeChallenge(a.ch, str(a.body, "defi"), uid, a.now); !ok {
 		return fail("defi_invalide")
 	}
 	return nil
@@ -137,7 +138,8 @@ func (a *call) defi() (jcs.Object, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.in.table.DrawChallenge(a.ch, b64(d), str(a.body, "uid"), a.now)
+	rec, _ := a.in.grappe.Record(str(a.body, "uid"))
+	a.in.table.DrawChallenge(a.ch, b64(d), str(a.body, "uid"), rec.Depots, a.now)
 	return jcs.Object{"defi": b64(d), "expireLe": stamp(a.now.Add(canal.ChallengeLife)), "grappeId": a.in.grappeID()}, nil
 }
 
@@ -172,8 +174,10 @@ func (a *call) enroler() (jcs.Object, error) {
 		return nil, fail("message_refuse")
 	}
 	proof, hasProof := b["preuve"].(jcs.Object)
-	if hasProof && !a.in.table.ConsumeChallenge(a.ch, str(proof, "defi"), uid, a.now) {
-		return nil, fail("defi_invalide")
+	if hasProof {
+		if _, ok := a.in.table.ConsumeChallenge(a.ch, str(proof, "defi"), uid, a.now); !ok {
+			return nil, fail("defi_invalide")
+		}
 	}
 	gen, pub, inscribed := num(b, "ktsGeneration"), raw(b, "cleViePub"), raw(l.Doc, "cleViePub")
 	proves := func(key []byte) bool {

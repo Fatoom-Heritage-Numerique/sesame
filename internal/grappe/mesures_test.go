@@ -30,7 +30,7 @@ func TestMesureMemoire(t *testing.T) {
 		start := time.Now()
 		b, n := seul(t)
 		for i := range c.depots {
-			b.propose(n, entry{Op: &pin.Op{UID: "uid-" + strconv.Itoa(i%c.uids) + "-titulaire-de-test", Motif: "nouveau_pin", Key: key, At: t0}})
+			b.propose(n, entry{Op: &pin.Op{UID: "uid-" + strconv.Itoa(i%c.uids) + "-titulaire-de-test", Motif: "nouveau_pin", Key: key, At: t0, Rang: int64(i / c.uids)}})
 		}
 		h := heap()
 		first, _ := n.st.FirstIndex()
