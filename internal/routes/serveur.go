@@ -121,7 +121,7 @@ func NewInstance(ctx context.Context, cfg *Config, prefix, gceID string) (*Insta
 	}
 	in := &Instance{cfg: cfg, ID: id, gceID: gceID, keys: keys, local: newLimiter(), started: cfg.Horloge.Now()}
 	in.table = canal.NewTable(cmp(cfg.BloomBytes, canal.BloomBytes), canal.MaxChannels, rnd[112:])
-	in.reg = &registre.Registre{Base: cfg.Base, KMS: cfg.KMS, Stockage: cfg.Stockage, Horloge: cfg.Horloge}
+	in.reg = &registre.Registre{Base: cfg.Base, KMS: cfg.KMS, Stockage: cfg.Stockage, Horloge: cfg.Horloge, ImageDigest: cfg.ImageDigest}
 	in.borne = &registre.Borne{R: in.reg, KMS: cfg.KMS, Stockage: cfg.Stockage, Horloge: cfg.Horloge, Kid: cfg.SessionKid,
 		InstanceID: id, ImageDigest: cfg.ImageDigest, GCEID: gceID, Reprise: cfg.Reprise, Grappe: func() (any, int) { return nil, 0 }}
 	in.grappe, err = grappe.New(grappe.Config{Horloge: cfg.Horloge, Alea: cfg.Alea, Lanceur: cfg.Lanceur, Reseau: cfg.Reseau,

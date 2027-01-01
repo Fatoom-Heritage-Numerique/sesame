@@ -92,7 +92,8 @@ func (a *call) challenge(uid string) error {
 	return nil
 }
 
-// line lit la ligne du titulaire et, absente, son marqueur.
+// line lit la ligne du titulaire et, absente, son marqueur et l'objet « ligne
+// inscrite » (a.inscrite).
 func (a *call) line(uid string) (registre.Line, []byte, error) {
 	l, err := a.in.reg.Read(a.ctx, titulaire(uid))
 	if err != nil {
@@ -100,7 +101,10 @@ func (a *call) line(uid string) (registre.Line, []byte, error) {
 	}
 	var m []byte
 	if l.State == registre.Absent {
-		if m, err = a.in.reg.Marker(a.ctx, uid); err == nil && m != nil {
+		if m, err = a.in.reg.Marker(a.ctx, uid); err != nil {
+			return l, nil, err
+		}
+		if a.inscrite, err = a.in.reg.Inscribed(a.ctx, uid); err == nil && (m != nil || a.inscrite != registre.Never) {
 			a.in.borne.Signal("ligne_absente", registre.Masque(uid)+"/titulaires")
 		}
 	}
@@ -109,10 +113,10 @@ func (a *call) line(uid string) (registre.Line, []byte, error) {
 
 // unavailable rend titulaire_indisponible pour une ligne absente, supprime,
 // ou rejetée si rejected ; details.reprise quand la ligne manque, que le
-// marqueur existe et qu'une reprise publiée est en cours (API.md §2.4).
+// marqueur existe et qu'une reprise publiée peut la rétablir (API.md §2.4).
 func (a *call) unavailable(l registre.Line, marker []byte, rejected bool) error {
 	switch {
-	case l.State == registre.Absent && marker != nil && a.in.cfg.Reprise != nil && (a.name == "vie" || a.name == "etat"):
+	case l.State == registre.Absent && marker != nil && a.inscrite != registre.Here && a.in.cfg.Reprise != nil && (a.name == "vie" || a.name == "etat"):
 		return &refusal{"titulaire_indisponible", jcs.Object{"reprise": true}}
 	case l.State == registre.Absent, l.State == registre.Rejected && rejected, l.Doc["etat"] == "supprime":
 		return fail("titulaire_indisponible")
@@ -189,6 +193,9 @@ func (a *call) enroler() (jcs.Object, error) {
 		return nil, fail("preuve_requise")
 	case l.State == registre.Absent && !hasExpected && marker != nil && (!proves(marker) || !primitives.Equal(pub, marker)):
 		return nil, fail("titulaire_indisponible")
+	case l.State == registre.Absent && (a.inscrite == registre.Here || a.inscrite == registre.Before && !hasExpected), // ligne effacée (décision 0083)
+		hasExpected && a.inscrite == registre.Never && !primitives.Equal(raw(b, "cleViePubAttendue"), marker): // jamais réécrite : sa clé est celle du marqueur
+		return nil, fail("titulaire_indisponible")
 	case l.State == registre.Absent && marker == nil && hasProof && !proves(pub):
 		return nil, fail("message_refuse")
 	}
@@ -223,6 +230,10 @@ func (a *call) enroler() (jcs.Object, error) {
 		}
 		doc := cur.Doc
 		if doc == nil {
+			if lost, err := a.in.reg.Inscribed(a.ctx, uid); err != nil || lost != a.inscrite { // une ligne est née et morte entre-temps
+				return registre.ErrUnavailable
+			}
+			w.First = true
 			now := stamp(w.Now)
 			doc = jcs.Object{"enroleLe": now, "vivantLe": now, "chartes": jcs.Object{}, "rolesRefuses": jcs.Object{},
 				"etat": "actif", "pinEvaluations": 0}
@@ -243,6 +254,11 @@ func (a *call) enroler() (jcs.Object, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if hasExpected { // ligne recréée : après l'écriture, pour qu'un échec avant elle ne bloque pas le compte ; manquants, le rescellement les crée
+		if err := a.in.reg.Inscribe(a.ctx, uid); err != nil {
+			return nil, err
+		}
 	}
 	if l.State == registre.Valid && gen > current { // rotation : sessions des proches fermées (§2.3)
 		a.in.closeSessions(uid, "", a.now, nil)

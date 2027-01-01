@@ -273,7 +273,7 @@ func (a *call) supprimer() (jcs.Object, error) {
 	switch {
 	case err != nil:
 		return nil, err
-	case l.State == registre.Rejected || l.State == registre.Absent && marker != nil:
+	case l.State == registre.Rejected || l.State == registre.Absent && (marker != nil || a.inscrite != registre.Never):
 		return nil, fail("titulaire_indisponible")
 	case l.State == registre.Absent:
 		return jcs.Object{"etat": "absent"}, nil

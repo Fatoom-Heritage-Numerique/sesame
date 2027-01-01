@@ -259,13 +259,15 @@ func TestRejeuPremierEnrolement(t *testing.T) { // ENR-16, API.md §2.3
 	c := e.open("a")
 	h := newTitulaire("u-rejeu")
 	ok(t, c.call("enroler", c.enrolBody(h, 1, h.pub, h))) // ni ligne ni marqueur
-	ok(t, c.call("enroler", c.enrolBody(h, 1, h.pub, h))) // ligne de même cleViePub : rescellement
 	e.f.Base.Tamper("titulaires/"+h.uid, nil, time.Time{})
 	e.f.Clock.Advance(time.Minute)
 	o := ok(t, c.call("enroler", c.enrolBody(h, 1, h.pub, h))) // marqueur sans ligne
 	if str(o, "enroleLe") != "2026-11-11T10:01:00.000Z" || e.line(h.uid)["vivantLe"] != "2026-11-11T10:01:00.000Z" {
 		t.Fatalf("ligne recréée : %v", o)
 	}
+	ok(t, c.call("enroler", c.enrolBody(h, 1, h.pub, h))) // ligne de même cleViePub : rescellement
+	h = newTitulaire("u-rejeu-2")
+	c.enrol(h)
 	e.f.Base.Tamper("titulaires/"+h.uid, nil, time.Time{})
 	other := newTitulaire(h.uid)
 	expect(t, c.call("enroler", c.enrolBody(h, 1, other.pub, other)), 409, "titulaire_indisponible")

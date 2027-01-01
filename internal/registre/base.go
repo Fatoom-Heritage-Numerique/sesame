@@ -72,19 +72,21 @@ type Line struct {
 // porte son chemin, ecritLe et sa sig par registre-sign, chaque écriture avance l'époque
 // et la chaîne de chaine/tete ; chaque lecture vérifie sig et fraîcheur.
 // Event reçoit les événements de borne (ligne_rejetee) ; lastEpoch est la
-// dernière époque écrite par l'instance (contrôle anti-retour).
+// dernière époque écrite par l'instance (contrôle anti-retour) ; ImageDigest,
+// la version qui inscrit (Inscribed).
 type Registre struct {
-	Base     ports.Base
-	KMS      ports.KMS
-	Stockage ports.Stockage
-	Horloge  ports.Horloge
-	Event    func(kind, resource string)
-	OnReject func(uid string) // ligne rejetée du titulaire uid
-	keys     [][]byte
-	last     lastEpoch
-	mu       sync.Mutex
-	waiting  map[waiter]int // par titulaire
-	total    int            // hors Urgent
+	Base        ports.Base
+	KMS         ports.KMS
+	Stockage    ports.Stockage
+	Horloge     ports.Horloge
+	Event       func(kind, resource string)
+	OnReject    func(uid string) // ligne rejetée du titulaire uid
+	ImageDigest string
+	keys        [][]byte
+	last        lastEpoch
+	mu          sync.Mutex
+	waiting     map[waiter]int // par titulaire
+	total       int            // hors Urgent
 }
 
 type waiter struct {
@@ -192,6 +194,8 @@ func (r *Registre) Read(ctx context.Context, path string) (Line, error) {
 // est vue rejetée, d'une reprise à l'autre, wait l'attente qu'il exige encore
 // et uid son titulaire. Urgent marque un geste du titulaire qui arrête une
 // transmission, signé par sa clé de vie : l'attente des autres ne le refuse pas.
+// First marque la création de la ligne d'un titulaire, seule écriture de cette
+// ligne que les objets « ligne inscrite » ne précèdent pas (décision 0083).
 type Writer struct {
 	tx   ports.Tx
 	r    *Registre
@@ -201,6 +205,7 @@ type Writer struct {
 	uid  string
 
 	Urgent bool
+	First  bool
 	Now    time.Time
 }
 
@@ -342,7 +347,14 @@ func (r *Registre) write(ctx context.Context, seen map[string]time.Time, limit t
 		if wait, k = w.wait, (waiter{w.uid, w.Urgent}); wait > 0 {
 			return nil // rien n'est écrit : à refaire après l'attente
 		}
-		now := r.Horloge.Now() // les lectures de f ne comptent pas dans maxSign
+		if !w.First {
+			for _, d := range w.docs {
+				if err := r.inscribe(ctx, d); err != nil {
+					return err
+				}
+			}
+		}
+		now := r.Horloge.Now() // ce qui précède ne compte pas dans maxSign
 		for _, d := range w.docs {
 			if err := r.sign(ctx, d.Path, d.Doc, now); err != nil {
 				return err
@@ -390,7 +402,7 @@ func (r *Registre) HeadEpoch(ctx context.Context) (int64, jcs.Object, error) {
 // Marker lit le marqueur d'inscription de l'uid (§6.2) : sa cleViePub, ou nil
 // sans marqueur.
 func (r *Registre) Marker(ctx context.Context, uid string) ([]byte, error) {
-	b, err := r.Stockage.Read(ctx, ports.BucketInscrits, markerName(uid))
+	b, err := r.Stockage.Read(ctx, ports.BucketInscrits, objectName("inscrits/", uid))
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -407,15 +419,73 @@ func (r *Registre) Marker(ctx context.Context, uid string) ([]byte, error) {
 	return pub, nil
 }
 
-func markerName(uid string) string {
-	return "inscrits/" + hex.EncodeToString(primitives.SHA256([]byte(uid)))
+func objectName(prefix, uid string) string {
+	return prefix + hex.EncodeToString(primitives.SHA256([]byte(uid)))
+}
+
+// Inscription dit si la ligne d'un titulaire a été réécrite au moins une fois,
+// et si la version en service l'a réécrite ou recréée (Here) ou seulement une
+// autre (Before).
+type Inscription int
+
+const (
+	Never Inscription = iota
+	Before
+	Here
+)
+
+// inscriptions rend les noms des objets « ligne inscrite » de l'uid : toutes
+// versions, puis la version en service (§6.2, décision 0083).
+func (r *Registre) inscriptions(uid string) [2]string {
+	n := objectName("lignes/", uid)
+	return [2]string{n, n + "/" + r.ImageDigest}
+}
+
+// Inscribed lit les objets « ligne inscrite » de l'uid.
+func (r *Registre) Inscribed(ctx context.Context, uid string) (found Inscription, err error) {
+	for i, n := range r.inscriptions(uid) {
+		b, err := r.Stockage.Read(ctx, ports.BucketInscrits, n)
+		if err != nil {
+			return Never, ErrUnavailable
+		}
+		if b != nil {
+			found = Inscription(i + 1)
+		}
+	}
+	return found, nil
+}
+
+// Inscribe crée les objets « ligne inscrite » manquants de l'uid, celui de la
+// version d'abord : l'objet commun seul ferait croire à une autre version.
+func (r *Registre) Inscribe(ctx context.Context, uid string) error {
+	names := r.inscriptions(uid)
+	for _, n := range []string{names[1], names[0]} {
+		if err := r.Stockage.Create(ctx, ports.BucketInscrits, n, []byte(`{"v":1}`)); err != nil && !errors.Is(err, ports.ErrExists) {
+			return ErrUnavailable
+		}
+	}
+	return nil
+}
+
+// inscribe crée ces objets avant la première réécriture de la ligne d'un
+// titulaire par cette version, et marque la ligne ; sans eux, rien n'est écrit.
+func (r *Registre) inscribe(ctx context.Context, d Document) error {
+	uid, ok := strings.CutPrefix(d.Path, "titulaires/")
+	if !ok || strings.Contains(uid, "/") || d.Doc["inscrite"] == r.ImageDigest {
+		return nil
+	}
+	if err := r.Inscribe(ctx, uid); err != nil {
+		return err
+	}
+	d.Doc["inscrite"] = r.ImageDigest
+	return nil
 }
 
 // CreateMarker crée le marqueur d'un premier enrôlement, en création seule ;
 // un marqueur déjà là doit porter la même cleViePub.
 func (r *Registre) CreateMarker(ctx context.Context, uid string, pub []byte) error {
 	b, _ := jcs.Marshal(jcs.Object{"v": 1, "cleViePub": primitives.B64Encode(pub)})
-	err := r.Stockage.Create(ctx, ports.BucketInscrits, markerName(uid), b)
+	err := r.Stockage.Create(ctx, ports.BucketInscrits, objectName("inscrits/", uid), b)
 	if errors.Is(err, ports.ErrExists) {
 		if got, err := r.Marker(ctx, uid); err == nil && primitives.Equal(got, pub) {
 			return nil
