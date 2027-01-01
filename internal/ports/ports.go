@@ -15,13 +15,19 @@ import (
 
 // ErrExists : objet déjà présent (création seule, ifGenerationMatch=0).
 // ErrConflict : transaction du registre non validée après ses reprises.
+// ErrTooMany : collection du registre au-delà du plafond demandé.
 var (
 	ErrExists   = errors.New("objet_existant")
 	ErrConflict = errors.New("transaction_en_conflit")
+	ErrTooMany  = errors.New("trop_de_documents")
 )
 
-// Horloge est l'heure de Sésame (ARCHITECTURE.md §2.2, « Heure »).
-type Horloge interface{ Now() time.Time }
+// Horloge est l'heure de Sésame (ARCHITECTURE.md §2.2, « Heure ») ; Sleep
+// attend d, ou rend une erreur à la fin de ctx.
+type Horloge interface {
+	Now() time.Time
+	Sleep(ctx context.Context, d time.Duration) error
+}
 
 // Alea rend n octets de la primitive d'aléa.
 type Alea interface{ Read(n int) ([]byte, error) }
@@ -61,13 +67,18 @@ type Tx interface {
 	Get(path string) (Doc, error)
 	// List rend les documents directs de la collection dont le champ texte
 	// field est strictement supérieur à after (tous si field est vide) ;
-	// plus de max documents est une erreur.
+	// plus de max documents rend ErrTooMany, distinct d'une panne.
 	List(collection, field, after string, max int) ([]Doc, error)
 	Set(path string, data map[string]any)
 }
 
 // Base est le registre (Firestore du projet Sésame). Transaction exécute f
-// et la rejoue en entier sur un conflit, un nombre borné de fois.
+// et la rejoue en entier sur un conflit, un nombre borné de fois. Une
+// validation est bornée à 1 seconde et n'est jamais renvoyée telle quelle, et
+// la base ne valide jamais après que l'appelant a abandonné : validées trop
+// tard, ses lignes, chaine/tete comprise, seraient rejetées. L'adaptateur le
+// garantit par le délai transmis à la base, à vérifier par une mesure
+// (ARCHITECTURE.md §6.2).
 type Base interface {
 	Transaction(ctx context.Context, f func(Tx) error) error
 }
@@ -168,7 +179,9 @@ type Courrier interface {
 // (TLS mutuel sur le réseau interne, protocole-pin.md « Transport ») : Cle
 // est la clé publique du certificat que présente le pair (SubjectPublicKeyInfo
 // DER), qui ne vaut que par son jeton de paire ; Call envoie une requête POST
-// sur cette connexion et rend le vrai statut et le corps de la réponse.
+// sur cette connexion et rend le vrai statut et le corps de la réponse, en
+// 10 secondes au plus, ou 25 pour /interne/relais : un changement de grappe
+// peut prendre 22 secondes au leader (ARCHITECTURE.md §9.3).
 type Lien interface {
 	Cle() []byte
 	Call(ctx context.Context, path string, body []byte) (int, []byte, error)

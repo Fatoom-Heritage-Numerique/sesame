@@ -379,6 +379,10 @@ type Server struct {
 // MaxRequests borne les requêtes traitées ensemble.
 const MaxRequests = 256
 
+// Les gestes en attente laissent au moins la moitié de ces places aux autres
+// requêtes (décision 0081) : ne compile pas sinon.
+const _ = uint(MaxRequests - 2*registre.MaxWaiting)
+
 func clearError(w http.ResponseWriter, status int, code string, details jcs.Object) {
 	o := jcs.Object{"erreur": code, "message": message(code)}
 	if details != nil {

@@ -2,7 +2,7 @@
 
 # 0077 · Registre sur une base Firestore en concurrence par défaut, pessimiste
 
-**Date** : 2026-11-12 · **Statut** : actée (choix technique délégué, sur les relevés de la séance d'essais de la décision 0075)
+**Date** : 2026-11-12 · **Statut** : actée (choix technique délégué, sur les relevés de la séance d'essais de la décision 0075) · **revue depuis** ([0081](0081-retour-arriere-et-registre-noye.md))
 
 ## Contexte et menace
 

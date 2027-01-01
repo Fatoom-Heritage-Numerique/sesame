@@ -168,6 +168,9 @@ func (l *httpLink) Call(ctx context.Context, path string, body []byte) (int, []b
 	c := l.h.Client
 	if c == nil {
 		c = &http.Client{Timeout: 10 * time.Second}
+		if path == "/interne/relais" { // un changement de grappe attend jusqu'à 22 secondes au leader (ports.Lien)
+			c.Timeout = 25 * time.Second
+		}
 	}
 	resp, err := c.Do(req)
 	if err != nil {

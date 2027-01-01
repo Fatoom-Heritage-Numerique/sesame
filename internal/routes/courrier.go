@@ -185,10 +185,9 @@ func or2(err error, refuse func(string) (jcs.Object, error), motif string) (jcs.
 func (in *Instance) hourly(ctx context.Context) {
 	a := &call{ctx: ctx, in: in, now: in.cfg.Horloge.Now(), name: "tache"}
 	holders, err := a.list("titulaires", maxTitulaires)
-	instances, err2 := a.list("instances", maxTitulaires)
-	if err = or(err, err2); err != nil {
+	instances, err2 := a.list("instances", maxTitulaires) // sans elles, seule la fin des sessions perdues attend
+	if err != nil || err2 != nil {
 		in.log("tache_horaire", "", "registre_indisponible")
-		return
 	}
 	seen := map[string]time.Time{}
 	for _, i := range instances {
@@ -198,16 +197,20 @@ func (in *Instance) hourly(ctx context.Context) {
 	}
 	in.mu.Lock() // sessions comptées des instances au vuLe de plus de 2 minutes (API.md §7)
 	for k, l := range in.counted {
-		in.counted[k] = slices.DeleteFunc(l, func(i string) bool { return a.now.Sub(seen[i]) > 2*time.Minute })
+		in.counted[k] = slices.DeleteFunc(l, func(i string) bool { return err2 == nil && a.now.Sub(seen[i]) > 2*time.Minute })
 	}
 	in.mu.Unlock()
 	for _, h := range holders {
 		uid := lastSegment(h.Path)
 		reports, err := a.reports(uid)
-		if err != nil && err != errRejected {
+		if err == ports.ErrTooMany && h.State == registre.Valid { // le décès en cours garde ses rappels (décision 0081)
+			reports, _, _ = a.history(uid, h.Doc, "")
+		} else if err != nil && err != errRejected {
 			continue
 		}
-		a.lost(uid, seen)
+		if err2 == nil {
+			a.lost(uid, seen)
+		}
 		a.redactions(uid)
 		if h.State != registre.Valid || h.Doc["etat"] == "supprime" {
 			continue
@@ -222,9 +225,16 @@ func (in *Instance) hourly(ctx context.Context) {
 // reserve inscrit dans le document path ce que f y écrit, si f le rend ;
 // faux si la réservation est déjà faite (f rend nil) ou impossible.
 func (a *call) reserve(path string, f func(doc jcs.Object) bool) bool {
+	return a.reserveAged(path, 0, f)
+}
+
+// reserveAged est reserve sur une ligne en place depuis au moins age ; sinon
+// elle ne fait rien, sans attendre : la tâche horaire suivante la refait.
+func (a *call) reserveAged(path string, age time.Duration, f func(doc jcs.Object) bool) bool {
 	done := false
 	_ = a.edit(path, func(l registre.Line) (jcs.Object, error) {
-		if done = l.State == registre.Valid && f(l.Doc); !done {
+		young := age > 0 && a.in.cfg.Horloge.Now().Sub(l.Updated) < age
+		if done = l.State == registre.Valid && !young && f(l.Doc); !done {
 			return nil, nil
 		}
 		return l.Doc, nil
@@ -234,7 +244,9 @@ func (a *call) reserve(path string, f func(doc jcs.Object) bool) bool {
 
 // reminders envoie les rappels J3 et J6 de chaque signalement valide et non
 // éteint, même si un autre est rejeté, réservés dans alertesEnvoyeesLe
-// (versions-et-alertes.md ; décision 0080).
+// (versions-et-alertes.md ; décision 0080). Un signalement
+// écrit depuis moins de registre.Steady attend la tâche suivante : sa
+// réservation ne se glisse pas dans l'attente d'une annulation (décision 0081).
 func (a *call) reminders(uid string, h registre.Line, reports []registre.Line) {
 	for _, s := range reports {
 		sent, _ := s.Doc["alertesEnvoyeesLe"].(jcs.Array)
@@ -242,7 +254,7 @@ func (a *call) reminders(uid string, h registre.Line, reports []registre.Line) {
 			a.now.Before(at(s.Doc, "signaleLe").Add(time.Duration(n)*72*time.Hour)) {
 			continue
 		}
-		if a.reserve(s.Path, func(d jcs.Object) bool {
+		if a.reserveAged(s.Path, registre.Steady, func(d jcs.Object) bool {
 			l, _ := d["alertesEnvoyeesLe"].(jcs.Array)
 			d["alertesEnvoyeesLe"] = append(l, stamp(a.now))
 			return len(l) == len(sent)
@@ -316,12 +328,16 @@ func (a *call) redactions(uid string) {
 func (a *call) letters(uid string, h registre.Line, reports []registre.Line) {
 	first := open(reports, at(h.Doc, "vivantLe"), a.now)
 	for _, s := range reports {
-		if !due(s, at(h.Doc, "vivantLe"), a.now) || s.Doc["lettresEnvoyeesLe"] != nil ||
-			!a.reserve(s.Path, func(d jcs.Object) bool { d["lettresEnvoyeesLe"] = stamp(a.now); return true }) {
+		if !due(s, at(h.Doc, "vivantLe"), a.now) || s.Doc["lettresEnvoyeesLe"] != nil {
 			continue
 		}
-		if first.Path != s.Path { // décès vérifié après une inactivité transmise : aucune lettre
-			a.prolong(uid, at(s.Doc, "transmissibleLe"))
+		// Décès vérifié après une inactivité transmise : aucune lettre ; la
+		// prolongation, sans effet refaite, passe avant sa réservation.
+		later := first.Path != s.Path
+		if later && !a.prolong(uid, at(s.Doc, "transmissibleLe")) {
+			continue
+		}
+		if !a.reserveAged(s.Path, registre.Steady, func(d jcs.Object) bool { d["lettresEnvoyeesLe"] = stamp(a.now); return true }) || later {
 			continue
 		}
 		b, err := a.bundle("uid="+uid+"&courrier=1", []field{uidField, req("sealedKts", isText), req("ktsGeneration", gen1),
@@ -346,22 +362,29 @@ func (a *call) letters(uid string, h registre.Line, reports []registre.Line) {
 }
 
 // prolong porte expireLe de chaque invitation du titulaire à transmissibleLe
-// du décès + 12 mois (R-VIE-07) ; une lettre rejetée n'en désigne aucune.
-func (a *call) prolong(uid string, transmissible time.Time) {
-	_ = a.in.reg.Write(a.ctx, func(w *registre.Writer) error {
-		letters, err := w.List(titulaire(uid)+"/lettres", "", "", maxContacts)
-		for _, l := range letters {
-			if l.State != registre.Valid {
-				continue
-			}
-			inv, err2 := w.Get("invitations/" + str(l.Doc, "invitationLookup"))
-			if err = or(err, err2); err == nil && inv.State == registre.Valid && inv.Doc["uid"] == uid {
-				inv.Doc["expireLe"] = inviteExpiry(transmissible)
-				w.Put(inv.Path, inv.Doc)
-			}
+// du décès + 12 mois (R-VIE-07), une écriture par invitation : ses signatures
+// tiennent dans le temps admis (ARCHITECTURE.md §6.2). Une lettre rejetée n'en
+// désigne aucune. Faux si une écriture a échoué : la tâche suivante reprend
+// les invitations qui restent.
+func (a *call) prolong(uid string, transmissible time.Time) bool {
+	letters, err := a.list(titulaire(uid)+"/lettres", maxContacts)
+	expire := inviteExpiry(transmissible)
+	for _, l := range letters {
+		if l.State != registre.Valid {
+			continue
 		}
-		return err
-	})
+		err = or(err, a.edit("invitations/"+str(l.Doc, "invitationLookup"), func(inv registre.Line) (jcs.Object, error) {
+			if inv.State != registre.Valid || inv.Doc["uid"] != uid || inv.Doc["expireLe"] == expire {
+				return nil, nil
+			}
+			inv.Doc["expireLe"] = expire
+			return inv.Doc, nil
+		}))
+	}
+	if err != nil {
+		a.in.log("invitations_non_prolongees", uid, "registre_indisponible")
+	}
+	return err == nil
 }
 
 // follow suit les lettres de la transmission en cours : état chez le

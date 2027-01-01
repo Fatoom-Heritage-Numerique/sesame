@@ -43,6 +43,8 @@ type shifted struct {
 
 func (s shifted) Now() time.Time { return s.c.Now().Add(s.d) }
 
+func (s shifted) Sleep(ctx context.Context, d time.Duration) error { return s.c.Sleep(ctx, d) }
+
 // Fake est sesame-fake assemblé : ses doubles, partagés par ses instances
 // comme le registre et les buckets le sont par les VM, et son serveur.
 type Fake struct {
