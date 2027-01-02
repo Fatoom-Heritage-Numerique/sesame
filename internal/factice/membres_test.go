@@ -3,6 +3,7 @@ package factice_test
 import (
 	"context"
 	"encoding/hex"
+	"runtime"
 	"testing"
 	"time"
 
@@ -64,6 +65,9 @@ func TestPlaceDeplacee(t *testing.T) { // GMB-02, GMB-06, GRJ-02, « Zone indisp
 	e.recreate(victim, away) // sans la commande : refusée (zone autre que celle inscrite)
 	e.ticks(grappe.JoinTicks + 1)
 	e.run(func() jcs.Object { e.ticks(1); return nil }, false)
+	for i := 0; i < 100_000 && e.events("grappe_admission_refusee") == 0; i++ { // la demande d'entrée part dans sa propre goroutine
+		runtime.Gosched()
+	}
 	if e.g(victim).ID() != "" || e.events("grappe_admission_refusee") == 0 {
 		t.Fatal("VM d'une autre zone admise sans grappe/membres")
 	}
@@ -74,6 +78,7 @@ func TestPlaceDeplacee(t *testing.T) { // GMB-02, GMB-06, GRJ-02, « Zone indisp
 		t.Fatal("VM déplacée non admise")
 	}
 	ok(t, e.run(func() jcs.Object { return e.open(victim).evaluer(h, x) }, true))
+	e.ticks(5) // la majorité a répondu : la copie de cette VM peut suivre de peu
 	if r, _ := e.g(victim).Record(h.uid); r.Evals != 1 {
 		t.Fatalf("copie de la VM déplacée : %+v", r)
 	}

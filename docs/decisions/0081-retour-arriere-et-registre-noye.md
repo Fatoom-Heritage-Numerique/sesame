@@ -2,7 +2,7 @@
 
 # 0081 · Un geste qui ferme attend que les versions d'avant soient périmées, et trop de lignes ne cachent pas un décès
 
-**Date** : 2026-12-30 · **Statut** : actée (décision de l'opérateur ; forme du contrôle choisie à la mise en œuvre) · revoit [0077](0077-registre-en-concurrence-pessimiste-par-defaut.md) et [0080](0080-ligne-a-sa-place-et-temoin-de-reprise.md) · précise [0078](0078-ligne-rejetee-jamais-un-fait.md)
+**Date** : 2026-12-30 · **Statut** : actée (décision de l'opérateur ; forme du contrôle choisie à la mise en œuvre) · revoit [0077](0077-registre-en-concurrence-pessimiste-par-defaut.md) et [0080](0080-ligne-a-sa-place-et-temoin-de-reprise.md) · précise [0078](0078-ligne-rejetee-jamais-un-fait.md) · **revue depuis** ([0083](0083-ligne-effacee-jamais-recreee.md))
 
 ## Contexte et menace
 

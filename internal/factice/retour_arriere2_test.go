@@ -244,17 +244,22 @@ func TestProlongationDeTrenteInvitations(t *testing.T) { // ARCHITECTURE.md §6.
 func TestLigneRecreeeGardeLeDeces(t *testing.T) { // API.md §2.3, §2.5
 	e := newEnv(t)
 	k := newCoffre(t, e, "u-noye")
-	id := str(ok(t, e.signal("u-noye", "insee")), "signalementId")
+	const id = "BBBBBBBBBBBBBBBBBBBBBB" // perte que la reprise en cours répare : seule une version d'avant a écrit ce décès (décision 0083)
+	e.put("titulaires/u-noye/signalements/"+id, jcs.Object{"signaleLe": stampOf(e.now()), "source": "acte", "deces": true,
+		"transmissibleLe": stampOf(e.now().Add(7 * 24 * time.Hour)), "alertesEnvoyeesLe": jcs.Array{stampOf(e.now())},
+		"dateDeces": "2026-11-01", "empreintePreuve": "sha256:00"})
+	e.older("u-noye", jcs.Object{"dernierDeces": id})
 	e.f.Base.Tamper("titulaires/u-noye", nil, e.now())
 	c := e.open("a")
 	clean := e.flood("u-noye", "signalements", 1001)
-	expect(t, c.call("enroler", c.enrolBody(k.h, 1, k.h.pub, k.h)), 503, "registre_indisponible")
+	again := func() jcs.Object { return c.expected(k.h, k.h) }
+	expect(t, again(), 503, "registre_indisponible")
 	if e.line("u-noye") != nil {
 		t.Fatal("ligne recréée sans son décès")
 	}
 	clean()
 	e.unsigned("titulaires/u-noye/signalements/AAAAAAAAAAAAAAAAAAAAAA") // un faux ne prend pas la place du vrai
-	ok(t, c.call("enroler", c.enrolBody(k.h, 1, k.h.pub, k.h)))
+	ok(t, again())
 	if got := e.line("u-noye")["dernierDeces"]; got != id {
 		t.Fatalf("dernierDeces : %v", got)
 	}

@@ -28,8 +28,8 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0018](0018-amorcage-commande-d-une-grappe-neuve.md) | Amorçage d'une grappe neuve commandé par l'exploitant | 2026-10-27 · revue depuis 0055 |
 | [0019](0019-canal-hybride-x25519-ml-kem.md) | Canal chiffré hybride X25519 et ML-KEM-768 vers l'enclave | 2026-10-23 |
 | [0020](0020-annulation-explicite-et-transmission-definitive.md) | Annulation explicite d'un signalement de décès, transmission définitive après l'échéance | 2026-10-22 et 2026-10-26 |
-| [0021](0021-registre-signe-et-borne-publique.md) | Registre en ajout seul signé par `registre-sign`, borne publique du registre | 2026-10-26 · revue depuis 0040, 0045 |
-| [0022](0022-reprise-publiee-avec-ou-sans-sauvegarde.md) | Export horaire, toute restauration par une reprise publiée, ré-enrôlement d'un coffre sans ligne | 2026-10-27 · revue depuis 0040, 0051 |
+| [0021](0021-registre-signe-et-borne-publique.md) | Registre en ajout seul signé par `registre-sign`, borne publique du registre | 2026-10-26 · revue depuis 0040, 0045, 0083 |
+| [0022](0022-reprise-publiee-avec-ou-sans-sauvegarde.md) | Export horaire, toute restauration par une reprise publiée, ré-enrôlement d'un coffre sans ligne | 2026-10-27 · revue depuis 0040, 0051, 0083 |
 | [0023](0023-alertes-envoyees-par-sesame-et-fiche-d-alerte.md) | Alertes envoyées par Sésame lui-même, fiche d'alerte scellée par Sésame | 2026-10-24 |
 | [0024](0024-signe-de-vie-transmission-par-inactivite.md) | Signe de vie : transmission par inactivité | 2026-10-22 |
 | [0025](0025-noms-francais-des-champs.md) | Noms français des champs des formats publiés | 2026-10-27 · revue depuis 0032 |
@@ -58,7 +58,7 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0048](0048-tout-code-refuse-decompte.md) | Tout code refusé est décompté, code juste compris | 2026-10-28 |
 | [0049](0049-retrait-d-urgence-hors-faille-ecrit.md) | Retrait d'urgence hors faille : l'arrêt jusqu'à la version suivante est écrit, sans procédure nouvelle | 2026-10-28 · revue depuis 0051 |
 | [0050](0050-remplacement-d-un-membre-sans-quatrieme-votant.md) | Remplacement d'un membre de la grappe : l'absent est retiré avant la promotion de la remplaçante | 2026-10-28 · revue depuis 0057 |
-| [0051](0051-arret-de-plus-de-2-heures-et-premiere-version.md) | Après un arrêt de plus de 2 heures, et à la toute première version, une reprise publiée sans mécanisme nouveau | 2026-10-28 · revue depuis 0052 |
+| [0051](0051-arret-de-plus-de-2-heures-et-premiere-version.md) | Après un arrêt de plus de 2 heures, et à la toute première version, une reprise publiée sans mécanisme nouveau | 2026-10-28 · revue depuis 0052, 0083 |
 | [0052](0052-reprise-apres-une-panne-sans-attendre-30-jours.md) | Une reprise publiée après une panne de plus de 2 heures n'attend pas l'échéance des 30 jours | 2026-10-28 |
 | [0053](0053-recopie-au-registre-avant-la-reponse-du-pin.md) | L'état du PIN est recopié au registre avant la réponse ; sans KMS, ni dépôt ni évaluation | 2026-10-28 · revue depuis 0054 |
 | [0054](0054-essai-decompte-sans-recopie-signale.md) | Un essai décompté dont la recopie échoue est signalé ; un retrait d'urgence ne décompte aucun essai | 2026-10-28 |
@@ -88,5 +88,6 @@ Chaque fichier suit le même gabarit : date et statut, contexte et menace, déci
 | [0078](0078-ligne-rejetee-jamais-un-fait.md) | Une ligne rejetée du registre ne vaut jamais comme un fait inscrit | 2026-12-23 · revue depuis 0080 |
 | [0079](0079-testeurs-avant-la-premiere-publication-au-public.md) | Avant la première publication de l'app au public : clients disponibles aux testeurs des boutiques avant la mise en service | 2026-12-30 |
 | [0080](0080-ligne-a-sa-place-et-temoin-de-reprise.md) | Une ligne du registre ne vaut qu'à sa place, un faux signalement ne retient pas les gestes du titulaire, et une reprise laisse un témoin | 2026-12-30 · revue depuis 0081 |
-| [0081](0081-retour-arriere-et-registre-noye.md) | Un geste qui ferme attend que les versions d'avant soient périmées, et trop de lignes ne cachent pas un décès | 2026-12-30 |
+| [0081](0081-retour-arriere-et-registre-noye.md) | Un geste qui ferme attend que les versions d'avant soient périmées, et trop de lignes ne cachent pas un décès | 2026-12-30 · revue depuis 0083 |
 | [0082](0082-un-depot-du-pin-perime-est-refuse.md) | Un dépôt du PIN dont le défi précède un autre dépôt est refusé | 2027-01-01 |
+| [0083](0083-ligne-effacee-jamais-recreee.md) | Une ligne de titulaire effacée n'est jamais recréée vierge | 2027-01-01 |
